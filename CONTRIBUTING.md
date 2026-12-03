@@ -159,7 +159,7 @@ Maintainers only.
 
 All participation is subject to the
 [Contributor Covenant Code of Conduct](./CODE_OF_CONDUCT.md). Reports go
-to **sebastian.rousseau@gmail.com**.
+through [GitHub private reporting](https://github.com/sebastienrousseau/stratos/security/advisories/new).
 
 In short: be patient, be specific, be kind. Disagreements about
 technical direction get resolved in the issue tracker, in public, with

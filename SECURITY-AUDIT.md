@@ -218,5 +218,5 @@ If any of these fail, **do not install**. Open a security issue per
 
 ## Contact
 
-Security-sensitive reports: **sebastian.rousseau@gmail.com**. See
+Security-sensitive reports: [GitHub private reporting](https://github.com/sebastienrousseau/stratos/security/advisories/new). See
 [`SECURITY.md`](./SECURITY.md) for the disclosure policy and SLAs.

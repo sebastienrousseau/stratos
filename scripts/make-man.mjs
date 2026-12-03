@@ -185,7 +185,7 @@ out.push('.br');
 out.push('Issues: https://github.com/sebastienrousseau/stratos/issues');
 
 out.push('.SH AUTHOR');
-out.push('Sebastien Rousseau <sebastian.rousseau@gmail.com>');
+out.push('Sebastien Rousseau <sebastienrousseau@users.noreply.github.com>');
 
 out.push('.SH LICENSE');
 out.push('MIT');
