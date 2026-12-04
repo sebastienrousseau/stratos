@@ -99,7 +99,7 @@ Author: Sebastien Rousseau
 PackageName: Stratos
 PackageUrl: https://github.com/sebastienrousseau/stratos
 License: ${license}
-LicenseUrl: https://github.com/sebastienrousseau/stratos/blob/main/LICENSE
+LicenseUrl: https://github.com/sebastienrousseau/stratos#license
 ShortDescription: Official command-line client for CloudCDN.
 Description: |-
   Stratos is the official command-line client and Node ESM library for CloudCDN.
