@@ -16,6 +16,10 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 - **Glama listing manifest.** `glama.json` describes the bundled MCP server (`stratos mcp serve`) for the Glama directory: licence, npm install command, and the 12 tools, 6 resources and 4 prompts it serves. The README badge row ends with the Glama score badge.
 
+### Changed
+
+- **MCP tool definitions say when and how to use each tool.** Every one of the 12 tools now states what it returns, when to pick it over its neighbours (`cloudcdn_assets` against `cloudcdn_search`, `cloudcdn_cost` against `cloudcdn_carbon`), which key it needs, its limits (`days` ranges, `expires` as absolute Unix seconds) and the exit codes it fails with. Every parameter has a description, and each tool carries a `title` and MCP annotations: `cloudcdn_purge` is marked destructive, the other 11 read-only, and `cloudcdn_signed` is marked as making no network call. Glama rated the old one-line descriptions 2.3 out of 5 on average.
+
 ### Fixed
 
 - **A failing MCP tool call stopped the server.** Commands end a failed run with `process.exit`, and inside `stratos mcp serve` that ended the whole server: the failing call and every request after it went unanswered. A usage error (`cloudcdn_search` with an empty `q`, `cloudcdn_purge` with no target) or an HTTP error response now ends only that call, which returns `isError: true` with the command's output and its exit code.

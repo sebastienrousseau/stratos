@@ -75,3 +75,21 @@ test('mcp: a failing tool call returns isError and the server keeps serving', as
   }
   assert.ok(responses.find((x) => x.id === 4), 'server stopped after a failing tool call');
 });
+
+test('mcp: tools/list describes every tool and its parameters', async () => {
+  const { stdout } = await drive([
+    { jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} },
+  ]);
+  const { tools } = JSON.parse(stdout.trim().split('\n').pop()).result;
+  assert.equal(tools.length, 12);
+  for (const t of tools) {
+    assert.ok(t.title && t.annotations.title === t.title, `${t.name}: title`);
+    assert.ok(t.description.length >= 200, `${t.name}: description too short`);
+    for (const [p, def] of Object.entries(t.inputSchema.properties)) {
+      assert.ok(def.description, `${t.name}.${p}: no description`);
+    }
+    const destructive = t.name === 'cloudcdn_purge';
+    assert.equal(t.annotations.readOnlyHint, !destructive, `${t.name}: readOnlyHint`);
+    assert.equal(Boolean(t.annotations.destructiveHint), destructive, `${t.name}: destructiveHint`);
+  }
+});
