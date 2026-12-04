@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 > the project has built genuine community traction. Even substantial
 > feature work is a patch-level bump at this stage.
 
-## [0.0.24] — Unreleased
+## [0.0.24] — 2026-12-04
 
 ### Added
 
