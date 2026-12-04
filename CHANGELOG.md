@@ -19,6 +19,16 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   the 0.0.24 `smoke-verify (homebrew)` job failed before it could read
   the tap's version. The job now runs `brew trust sebastienrousseau/tap`
   after tapping.
+- **Tap and bucket pull requests could not be merged.** The `main`
+  branches of `homebrew-tap` and `scoop-bucket` require verified
+  signatures, and `tap-bump` and `scoop-bump` pushed an unsigned git
+  commit, so the 0.0.24 pull requests stayed blocked until the commits
+  were re-signed by hand. Both jobs now commit through the GraphQL
+  `createCommitOnBranch` API, which GitHub signs, and fail if the commit
+  comes back unverified.
+- **GitHub release title.** The release workflow titled releases
+  `@sebastienrousseau/stratos <version>`; it now uses `stratos <version>`.
+  The 0.0.23 and 0.0.24 releases were renamed by hand.
 
 ## [0.0.24] — 2026-12-04
 

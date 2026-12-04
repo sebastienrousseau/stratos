@@ -61,8 +61,10 @@ core release green.
 3. Repository access: Only select repositories → `homebrew-tap`
 4. Repository permissions: Contents → Read and write, and Pull requests →
    Read and write (the tap's `main` takes changes only through pull
-   requests, so `tap-bump` pushes a `stratos-v<version>` branch and opens
-   one; merge it once the tap's `validate` check passes)
+   requests and requires verified signatures, so `tap-bump` creates a
+   `stratos-v<version>` branch, commits the formula through the GraphQL
+   `createCommitOnBranch` API, which GitHub signs, and opens a pull
+   request; merge it once the tap's `validate` check passes)
 5. Copy the token, add as `HOMEBREW_TAP_TOKEN` repo secret on `stratos`
 
 **`SCOOP_BUCKET_TOKEN`** — identical procedure, scoped to

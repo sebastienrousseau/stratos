@@ -10,6 +10,8 @@
 //       now take changes only through pull requests
 //   (4) v0.0.23: a run whose PR step failed left its branch behind, so a
 //       rerun could not push the rebuilt commit (non-fast-forward)
+// v0.0.25 replaced the git push with signed API commits; see
+// v025-release-signing.test.mjs.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -78,9 +80,8 @@ test('v0.0.23 fix #3: tap-bump and scoop-bump open pull requests instead of push
   for (const job of ['tap-bump', 'scoop-bump']) {
     const body = yaml.match(new RegExp(`^  ${job}:\\n([\\s\\S]*?)(?=^  [a-z-]+:$)`, 'm'));
     assert.ok(body, `${job} job exists`);
-    assert.match(body[1], /git switch -c "\$branch"/);
-    assert.match(body[1], /git push --force --set-upstream origin "\$branch"/);
-    assert.match(body[1], /gh pr create/);
-    assert.doesNotMatch(body[1], /^\s+git push\s*$/m);
+    assert.match(body[1], /branch="stratos-v\$\{VERSION\}"/);
+    assert.match(body[1], /gh pr create --repo "\$repo" --base main --head "\$branch"/);
+    assert.doesNotMatch(body[1], /^\s+git push\b/m);
   }
 });
