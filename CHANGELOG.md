@@ -10,6 +10,16 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 > the project has built genuine community traction. Even substantial
 > feature work is a patch-level bump at this stage.
 
+## [Unreleased]
+
+### Fixed
+
+- **Homebrew smoke test in the release workflow.** Homebrew now refuses
+  to load a formula from a third-party tap until the tap is trusted, so
+  the 0.0.24 `smoke-verify (homebrew)` job failed before it could read
+  the tap's version. The job now runs `brew trust sebastienrousseau/tap`
+  after tapping.
+
 ## [0.0.24] — 2026-12-04
 
 ### Added
