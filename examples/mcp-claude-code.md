@@ -1,6 +1,6 @@
 # Driving CloudCDN from Claude Code (via MCP)
 
-`stratos mcp serve` exposes 10 CloudCDN tools over Model Context Protocol
+`stratos mcp serve` exposes 12 CloudCDN tools over Model Context Protocol
 stdio. Any MCP-compatible host (Claude Code, Cursor, Continue, …) can call
 them.
 

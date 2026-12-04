@@ -12,11 +12,17 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ## [0.0.24] — Unreleased
 
+### Added
+
+- **Glama listing manifest.** `glama.json` describes the bundled MCP server (`stratos mcp serve`) for the Glama directory: licence, npm install command, and the 12 tools, 6 resources and 4 prompts it serves. The README badge row ends with the Glama score badge.
+
 ### Fixed
 
 - **minimatch and glob advisories in the coverage tooling.** c8's test-exclude resolved minimatch 10.2.5 and glob 13.0.6 (GHSA-g3hv-75wg-m249, GHSA-3g3m-2fjr-6pw4). npm overrides now force `minimatch ^11.0.1` and `glob ^14.0.2`, keyed by name because npm 10 ignores a range-keyed override that breaks the dependant's range; c8 still enforces 100% coverage on them.
+- **cross-spawn, minimatch and glob advisories in the coverage tooling.** The earlier overrides still allowed affected releases: minimatch 11.0.3 (GHSA advisories up to 11.0.7), glob 14.0.3 (up to 14.0.5), and cross-spawn 7.0.6 through foreground-child (below 7.1.0). The overrides now set floors at the first fixed release (`minimatch >=11.0.8 <12.0.0`, `glob >=14.0.6 <15.0.0`, `cross-spawn >=7.1.2 <8.0.0`), so no affected version can resolve; Dependabot could not raise minimatch and glob itself because the old caret ranges pinned them.
 - **Rerunning the tap and bucket updates.** In the 0.0.23 release, `tap-bump` and `scoop-bump` pushed their `stratos-v0.0.23` branch but could not open the pull request, and a rerun could not push the rebuilt commit onto that branch. Both jobs now replace a leftover branch that has no open pull request.
 - **Release-notes version matched as a pattern.** `scripts/extract-release-notes.mjs` built a regular expression from its version argument and escaped only the dots, so `0.0.2[0-9]` printed the 0.0.24 section and `(` crashed the script (code-scanning alerts #1 and #2, found once CodeQL was switched on). It now compares the version in each `## [...]` heading as a string.
+- **MCP tool count in the docs.** The README and `examples/mcp-claude-code.md` said the server exposes 10 tools; `tools/list` returns 12 since `cloudcdn_cost` and `cloudcdn_carbon` were added. Both now say 12.
 
 ## [0.0.23] — 2026-10-24
 
