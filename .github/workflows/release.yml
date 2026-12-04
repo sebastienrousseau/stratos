@@ -846,6 +846,9 @@ jobs:
               # (no HOMEBREW_TAP_TOKEN) — print a clear message instead of
               # tripping over a stale formula.
               brew tap sebastienrousseau/tap
+              # Homebrew refuses to load a formula from a third-party tap
+              # until the tap is trusted.
+              brew trust sebastienrousseau/tap
               tap_v="$(brew info --json=v2 sebastienrousseau/tap/stratos | \
                        python3 -c 'import sys,json;print(json.load(sys.stdin)["formulae"][0]["versions"]["stable"])')"
               if [ "$tap_v" != "${VERSION}" ]; then
