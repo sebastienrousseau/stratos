@@ -8,7 +8,7 @@ and cannot do.
 
 | Name | GitHub | Contact | Areas |
 |---|---|---|---|
-| Sebastien Rousseau | [@sebastienrousseau](https://github.com/sebastienrousseau) | sebastian.rousseau@gmail.com | All. Signing key holder. Release-tagging authority. |
+| Sebastien Rousseau | [@sebastienrousseau](https://github.com/sebastienrousseau) | sebastienrousseau@users.noreply.github.com | All. Signing key holder. Release-tagging authority. |
 
 ## Deputies
 
@@ -25,7 +25,7 @@ recruitment plan.
 For Code of Conduct concerns about the maintainer themselves, contact one
 of the named individuals at https://www.contributor-covenant.org for an
 external arbiter. Reports about anyone else go to the maintainer at
-sebastian.rousseau@gmail.com.
+[GitHub private reporting](https://github.com/sebastienrousseau/stratos/security/advisories/new).
 
 ## Past maintainers
 

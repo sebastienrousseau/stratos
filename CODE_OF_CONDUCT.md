@@ -64,7 +64,7 @@ event.
 
 Instances of abusive, harassing, or otherwise unacceptable behaviour may
 be reported to the maintainers at
-**sebastian.rousseau@gmail.com**. All complaints will be reviewed and
+[GitHub private reporting](https://github.com/sebastienrousseau/stratos/security/advisories/new). All complaints will be reviewed and
 investigated promptly and fairly.
 
 All maintainers are obligated to respect the privacy and security of the

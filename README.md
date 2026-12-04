@@ -723,7 +723,7 @@ The CI gate (Node 22 / Ubuntu) runs `npm test → coverage:check → docs:check 
 
 ## Security
 
-See [SECURITY.md](SECURITY.md) for the disclosure policy, supported versions, and supply-chain notes. The deeper threat model + control catalogue lives in [SECURITY-AUDIT.md](SECURITY-AUDIT.md). Report vulnerabilities privately to [`sebastian.rousseau@gmail.com`](mailto:sebastian.rousseau@gmail.com) — please do *not* open public GitHub issues for security matters.
+See [SECURITY.md](SECURITY.md) for the disclosure policy, supported versions, and supply-chain notes. The deeper threat model + control catalogue lives in [SECURITY-AUDIT.md](SECURITY-AUDIT.md). Report vulnerabilities privately through [GitHub private reporting](https://github.com/sebastienrousseau/stratos/security/advisories/new) — please do *not* open public GitHub issues for security matters.
 
 ---
 

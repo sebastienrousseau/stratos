@@ -154,4 +154,4 @@ approval.
 All participation is subject to the
 [Code of Conduct](./CODE_OF_CONDUCT.md). Enforcement is the maintainer's
 responsibility; deputies assist with triage. Reports go to
-**sebastian.rousseau@gmail.com**.
+[GitHub private reporting](https://github.com/sebastienrousseau/stratos/security/advisories/new).

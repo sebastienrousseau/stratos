@@ -16,8 +16,8 @@ has accumulated genuine community traction.
 
 ## Reporting a vulnerability
 
-**Do not open a public GitHub issue.** Email
-[`sebastian.rousseau@gmail.com`](mailto:sebastian.rousseau@gmail.com) with:
+**Do not open a public GitHub issue.** Use
+[GitHub private vulnerability reporting](https://github.com/sebastienrousseau/stratos/security/advisories/new) with:
 
 - a description of the issue and its impact,
 - exact reproduction steps (a minimal repo or commands is ideal),
