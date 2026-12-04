@@ -678,7 +678,7 @@ Stratos is a single ES module with no runtime dependencies. The only dev-only de
 ├── .c8rc.json               # coverage config (enforcement in coverage:check)
 ├── README.md · CHANGELOG.md · CONTRIBUTING.md · CODE_OF_CONDUCT.md
 ├── GOVERNANCE.md · MAINTAINERS.md · NON-GOALS.md
-├── SECURITY.md · SECURITY-AUDIT.md · LICENSE
+├── SECURITY.md · SECURITY-AUDIT.md · LICENSE-APACHE · LICENSE-MIT
 └── package.json · package-lock.json
 ```
 
