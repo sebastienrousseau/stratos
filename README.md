@@ -190,7 +190,7 @@ Stratos covers ~35 commands across the full CloudCDN platform, grouped by concer
 | **Observability** | SSE-streamed live `logs tail`, historical `logs query`, `doctor` env diagnostic, `bench` cold-start + latency sampler, **OTLP/HTTP tracing** via `--otlp-endpoint` (one span per command) |
 | **AI & media** | Alt-text, moderation, smart-crop, background-remove; on-the-fly image `transform`, BlurHash, LQIP, format negotiation, HLS playlist builder |
 | **Pipeline & discovery** | SVG-driven asset scaffolding, hybrid vector + fuzzy `search`, AI concierge (`ask`) |
-| **Agent integration** | `stratos mcp serve` (10 tools / 6 resources / 4 prompts), **`stratos schema`** machine-readable command catalogue, **`--output ndjson`** streaming, **stable typed errors** (`error.type` + `retryable`) |
+| **Agent integration** | `stratos mcp serve` (12 tools / 6 resources / 4 prompts), **`stratos schema`** machine-readable command catalogue, **`--output ndjson`** streaming, **stable typed errors** (`error.type` + `retryable`) |
 | **Operator UX** | Shell completions (bash/zsh/fish/PowerShell), XDG-compliant profiles, `--json`, `--output ndjson\|yaml\|csv\|table`, `--filter <jq>`, `-q`, `--verbose`, `--rate <n>/s` client-side throttle, configurable `--timeout` / `--retries` with full-jitter backoff |
 
 ---
@@ -331,7 +331,7 @@ stratos logout             # clear all stratos secrets from the keychain
 | `doctor` | Diagnose env, credentials, network |
 | `bench [-n N]` | Cold-start + N latency samples |
 | `explain <code\|status>` | Cause + fix for an exit code or HTTP status |
-| `mcp serve` | Run as an MCP server over stdio (10 tools, 6 resources, 4 prompts) |
+| `mcp serve` | Run as an MCP server over stdio (12 tools, 6 resources, 4 prompts) |
 
 ### Global options
 
@@ -415,7 +415,7 @@ await main(['health', '--cdn-url', 'http://localhost:8788', '--json']);
 | `jsonReq(path, init?, opts?)` | `async function` | Retrying, auth-aware `fetch` wrapper |
 | `envConfig(flags?)` | `async function` | Resolve `{ BASE, ACCOUNT_KEY, ACCESS_KEY, … }` from flags / env / profile / keychain |
 | `cmdHealth`, `cmdPurge`, `cmdSigned`, `cmdAssets`, `cmdInsights`, `cmdZones`, `cmdTokens`, `cmdWebhooks`, `cmdStorage`, `cmdLogs`, `cmdAI`, `cmdImage`, `cmdSearch`, `cmdAsk` | `async function` | The in-process-driveable subset of CLI subcommands |
-| `MCP_TOOLS` | `Array<{name, desc, schema}>` | The 10 tools exposed over MCP |
+| `MCP_TOOLS` | `Array<{name, desc, schema}>` | The 12 tools exposed over MCP |
 | `mcpCall(name, args)` | `async function` | Invoke an MCP tool in-process |
 | `VERSION` | `string` | e.g. `'0.0.16'` |
 | `EX` | `Readonly<Object>` | Sysexits-style exit-code constants |
@@ -426,7 +426,7 @@ Every export carries full JSDoc (parameters, returns, throws). IDE hover and Typ
 
 ## MCP server
 
-Stratos speaks [Model Context Protocol](https://modelcontextprotocol.io) over stdio, exposing 10 CloudCDN tools (purge, assets, insights, AI vision, signed URLs, search, log query, …) to any MCP host.
+Stratos speaks [Model Context Protocol](https://modelcontextprotocol.io) over stdio, exposing 12 CloudCDN tools (purge, assets, insights, AI vision, signed URLs, search, log query, cost, carbon, …) to any MCP host.
 
 **Claude Code** — add to `~/.claude.json`:
 
