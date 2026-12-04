@@ -20,6 +20,7 @@
   <a href="https://nodejs.org"><img src="https://img.shields.io/badge/node-%E2%89%A520-339933?style=for-the-badge&logo=node.js&logoColor=white" alt="Node 20+" /></a>
   <a href="#tests--coverage"><img src="https://img.shields.io/badge/coverage-100%25-brightgreen?style=for-the-badge" alt="Coverage 100%" /></a>
   <a href="https://scorecard.dev/viewer/?uri=github.com/sebastienrousseau/stratos"><img src="https://img.shields.io/ossf-scorecard/github.com/sebastienrousseau/stratos?style=for-the-badge&label=OpenSSF%20Scorecard&logo=openssf" alt="OpenSSF Scorecard" /></a>
+  <a href="https://glama.ai/mcp/servers/sebastienrousseau/stratos"><img src="https://glama.ai/mcp/servers/sebastienrousseau/stratos/badges/score.svg" alt="Glama MCP server score" height="28" /></a>
 </p>
 
 ---

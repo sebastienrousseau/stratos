@@ -12,6 +12,10 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ## [0.0.24] — Unreleased
 
+### Added
+
+- **Glama listing manifest.** `glama.json` describes the bundled MCP server (`stratos mcp serve`) for the Glama directory: licence, npm install command, and the 12 tools, 6 resources and 4 prompts it serves. The README badge row ends with the Glama score badge.
+
 ### Fixed
 
 - **minimatch and glob advisories in the coverage tooling.** c8's test-exclude resolved minimatch 10.2.5 and glob 13.0.6 (GHSA-g3hv-75wg-m249, GHSA-3g3m-2fjr-6pw4). npm overrides now force `minimatch ^11.0.1` and `glob ^14.0.2`, keyed by name because npm 10 ignores a range-keyed override that breaks the dependant's range; c8 still enforces 100% coverage on them.
