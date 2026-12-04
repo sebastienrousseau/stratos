@@ -3540,47 +3540,137 @@ async function cmdPasskey(positional /*, flags */) {
  * to MCP hosts (Claude Code, Cursor, …) via `tools/list`. `schema` is the
  * JSON Schema used for argument validation by the host.
  *
- * @type {Array<{ name: string, desc: string, schema: Object }>}
+ * @type {Array<{ name: string, title: string, desc: string, annotations: Object, schema: Object }>}
  */
 const MCP_TOOLS = [
-  { name: 'cloudcdn_health', desc: 'Get CloudCDN health (optional deep=true)',
-    schema: { type: 'object', properties: { deep: { type: 'boolean' } } } },
-  { name: 'cloudcdn_purge', desc: 'Purge URLs, tags, or everything',
+  { name: 'cloudcdn_health', title: 'Check CloudCDN health',
+    desc: 'Check whether the CloudCDN edge is up before acting on it, or when another cloudcdn_ tool fails. ' +
+      'Calls GET /api/health and returns its JSON. With deep=true the server also reports each backing binding ' +
+      'as true or false under `bindings`, which is slower; use it to find which part is down. ' +
+      'Read-only and safe to repeat. Works without a key; an HTTP 5xx comes back as a tool error with exit code 75, a 4xx with 69.',
+    annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
     schema: { type: 'object', properties: {
-      urls: { type: 'array', items: { type: 'string' } },
-      tags: { type: 'array', items: { type: 'string' } },
-      everything: { type: 'boolean' },
+      deep: { type: 'boolean', description: 'Also check every backing binding. Default false.' },
     } } },
-  { name: 'cloudcdn_assets', desc: 'List the asset catalog',
+  { name: 'cloudcdn_purge', title: 'Purge the CDN cache',
+    desc: 'Remove cached copies from the CloudCDN edge so the next request fetches the asset from origin. ' +
+      'Use it after replacing a file at the same path; it does not delete the asset itself. Give exactly one target: ' +
+      'urls (absolute URLs, e.g. ["https://cloudcdn.pro/acme/v1/hero.webp"]), tags (cache tags), or ' +
+      'everything=true for the whole zone. When several are given, everything wins over tags, and tags over urls. ' +
+      'Cannot be undone, and a full purge sends every request to origin until the cache refills, so prefer urls or tags. ' +
+      'Needs CLOUDCDN_ACCOUNT_KEY. Returns the purge API response; with no target the call fails with exit code 64.',
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
     schema: { type: 'object', properties: {
-      project: { type: 'string' }, format: { type: 'string' }, page: { type: 'number' },
+      urls: { type: 'array', items: { type: 'string' }, description: 'Absolute URLs to purge, one entry per cached object.' },
+      tags: { type: 'array', items: { type: 'string' }, description: 'Cache tags; purges every object carrying any of them.' },
+      everything: { type: 'boolean', description: 'Purge the whole zone. Takes precedence over tags and urls.' },
     } } },
-  { name: 'cloudcdn_insights_summary', desc: 'Aggregate request/bandwidth/cache stats',
-    schema: { type: 'object', properties: { days: { type: 'number' }, zone: { type: 'string' } } } },
-  { name: 'cloudcdn_insights_top', desc: 'Top requested assets',
-    schema: { type: 'object', properties: { days: { type: 'number' }, limit: { type: 'number' } } } },
-  { name: 'cloudcdn_ai_alt', desc: 'Generate AI alt-text for an image URL',
-    schema: { type: 'object', properties: { url: { type: 'string' } }, required: ['url'] } },
-  { name: 'cloudcdn_ai_moderate', desc: 'Safety classification for an image URL',
-    schema: { type: 'object', properties: { url: { type: 'string' } }, required: ['url'] } },
-  { name: 'cloudcdn_search', desc: 'Search the asset catalog',
-    schema: { type: 'object', properties: { q: { type: 'string' }, limit: { type: 'number' } }, required: ['q'] } },
-  { name: 'cloudcdn_signed', desc: 'Mint an HMAC-signed URL (offline)',
+  { name: 'cloudcdn_assets', title: 'List catalogue assets',
+    desc: 'List the assets stored on CloudCDN, one page at a time, filtered by project or file format. ' +
+      'Use it to enumerate or audit what exists (for example every webp in one project); to find assets by meaning or ' +
+      'name use cloudcdn_search instead. Calls GET /api/assets and returns that page of assets with the page count; ' +
+      'ask for page=2, 3, … until the page is empty. Read-only, uses CLOUDCDN_ACCESS_KEY when set.',
+    annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
     schema: { type: 'object', properties: {
-      path: { type: 'string' }, expires: { type: 'number' }, secret: { type: 'string' },
+      project: { type: 'string', description: 'Project (top-level folder) to list, e.g. "acme". Omit for all projects.' },
+      format: { type: 'string', description: 'File extension to keep, e.g. "webp", "svg" or "mp4".' },
+      page: { type: 'number', description: '1-based page number. Default 1.' },
+    } } },
+  { name: 'cloudcdn_insights_summary', title: 'Summarise traffic',
+    desc: 'Get one aggregate of CloudCDN traffic over the last N days: total requests, bandwidth and cache hit ratio. ' +
+      'Use it for a quick health or usage overview; for the busiest individual assets use ' +
+      'cloudcdn_insights_top, and for money or energy use cloudcdn_cost or cloudcdn_carbon. Calls ' +
+      'GET /api/insights/summary and returns its JSON. Read-only. days outside 1..90 fails with exit code 64.',
+    annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
+    schema: { type: 'object', properties: {
+      days: { type: 'number', description: 'Look-back window in days, 1 to 90. Default 7.' },
+      zone: { type: 'string', description: 'Restrict to one zone (hostname). Omit for every zone.' },
+    } } },
+  { name: 'cloudcdn_insights_top', title: 'Rank the most requested assets',
+    desc: 'Rank the assets that received the most requests over the last N days, busiest first, with each one\'s ' +
+      'path, request count and bytes served. Use it to find what to optimise, cache longer, or purge after a release; ' +
+      'for totals across all assets use cloudcdn_insights_summary. Calls GET /api/insights/top-assets. Read-only. ' +
+      'days outside 1..90 fails with exit code 64.',
+    annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
+    schema: { type: 'object', properties: {
+      days: { type: 'number', description: 'Look-back window in days, 1 to 90. Default 7.' },
+      limit: { type: 'number', description: 'How many assets to return. Default 10.' },
+    } } },
+  { name: 'cloudcdn_ai_alt', title: 'Write alt text for an image',
+    desc: 'Generate alt text for an image with CloudCDN\'s vision model, for accessibility or SEO. ' +
+      'Pass the absolute URL of an image the edge can fetch, typically one found with cloudcdn_assets or cloudcdn_search. ' +
+      'Calls GET /api/ai/alt-text and returns its JSON with the suggested text. Nothing is stored. ' +
+      'To check whether an image is safe to publish use cloudcdn_ai_moderate.',
+    annotations: { readOnlyHint: true, idempotentHint: false, openWorldHint: true },
+    schema: { type: 'object', properties: {
+      url: { type: 'string', description: 'Absolute image URL, e.g. "https://cloudcdn.pro/acme/v1/hero.webp".' },
+    }, required: ['url'] } },
+  { name: 'cloudcdn_ai_moderate', title: 'Classify an image for safety',
+    desc: 'Classify an image for unsafe content before publishing it. ' +
+      'Pass the absolute URL of an image the edge can fetch. Calls GET /api/ai/moderate and returns the ' +
+      'classification as JSON; deciding what to block is left to the caller. Nothing is stored or removed. ' +
+      'To describe an image instead use cloudcdn_ai_alt.',
+    annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
+    schema: { type: 'object', properties: {
+      url: { type: 'string', description: 'Absolute image URL, e.g. "https://cloudcdn.pro/acme/v1/hero.webp".' },
+    }, required: ['url'] } },
+  { name: 'cloudcdn_search', title: 'Search assets',
+    desc: 'Find assets with CloudCDN\'s hybrid search (vector similarity plus fuzzy text match), ranked by relevance, e.g. q="dark logo" or ' +
+      'q="pricing hero". Returns each hit\'s path, score and type. Use it when you know what you want but not where ' +
+      'it is; to list everything in a project or format use cloudcdn_assets. Calls GET /api/search. Read-only. ' +
+      'An empty q fails with exit code 64.',
+    annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
+    schema: { type: 'object', properties: {
+      q: { type: 'string', description: 'Search text; must not be empty.' },
+      limit: { type: 'number', description: 'Maximum hits to return. Server default when omitted.' },
+    }, required: ['q'] } },
+  { name: 'cloudcdn_signed', title: 'Mint a signed URL',
+    desc: 'Create a time-limited URL for a private asset, to share it without making it public. Runs offline: it ' +
+      'computes an HMAC-SHA256 over the path and expiry locally and makes no network call, so it also works when ' +
+      'the API is down. The URL stops working at `expires`, an absolute Unix time in seconds (e.g. now + 3600 for ' +
+      'one hour), not a duration. The secret comes from `secret` or else SIGNED_URL_SECRET; without either the call ' +
+      'fails with exit code 78. Returns the URL as <CLOUDCDN_URL>/api/signed?path=…&expires=…&sig=….',
+    annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
+    schema: { type: 'object', properties: {
+      path: { type: 'string', description: 'Asset path to sign, e.g. "/acme/v1/report.pdf".' },
+      expires: { type: 'number', description: 'Expiry as Unix time in seconds, e.g. 1767225600.' },
+      secret: { type: 'string', description: 'Signing secret. Prefer leaving it unset so SIGNED_URL_SECRET is used.' },
     }, required: ['path', 'expires'] } },
-  { name: 'cloudcdn_logs_query', desc: 'Query historical logs',
+  { name: 'cloudcdn_logs_query', title: 'Query edge logs',
+    desc: 'Read past CloudCDN edge log entries to investigate errors or a traffic spike. ' +
+      'Each entry has a timestamp, level and message. Narrow with level (e.g. "error" or "warn") and cap the size ' +
+      'with limit; for counts rather than entries use cloudcdn_insights_summary. Calls GET /api/logs. Read-only; ' +
+      'needs CLOUDCDN_ACCOUNT_KEY.',
+    annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
     schema: { type: 'object', properties: {
-      days: { type: 'number' }, level: { type: 'string' }, limit: { type: 'number' },
+      days: { type: 'number', description: 'Look-back window in days. Default 1.' },
+      level: { type: 'string', description: 'Only entries at this level, e.g. "error", "warn" or "info".' },
+      limit: { type: 'number', description: 'Maximum entries to return.' },
     } } },
-  { name: 'cloudcdn_cost', desc: 'Spend breakdown by region',
+  { name: 'cloudcdn_cost', title: 'Break down spend by region',
+    desc: 'Estimate what CloudCDN traffic cost over the last N days: one row per region with its cost_usd, and ' +
+      'total_usd. Uses the billing API when it answers; otherwise, or with projected=true, it projects cost from ' +
+      'usage statistics and the published rate card, and sets mode to "projected" instead of "actual". Use it for FinOps ' +
+      'questions; for energy and emissions use cloudcdn_carbon. Read-only; needs CLOUDCDN_ACCOUNT_KEY. ' +
+      'days outside 1..30 fails with exit code 64.',
+    annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
     schema: { type: 'object', properties: {
-      days: { type: 'number' }, zone: { type: 'string' }, projected: { type: 'boolean' },
+      days: { type: 'number', description: 'Look-back window in days, 1 to 30. Default 7.' },
+      zone: { type: 'string', description: 'Restrict to one zone (hostname). Omit for every zone.' },
+      projected: { type: 'boolean', description: 'Skip the billing API and always project from usage. Default false.' },
     } } },
-  { name: 'cloudcdn_carbon', desc: 'Energy and CO2e attribution by region',
+  { name: 'cloudcdn_carbon', title: 'Estimate energy and CO2e',
+    desc: 'Estimate the energy (kWh) and emissions (grams CO2e) of CloudCDN traffic over the last N days, per ' +
+      'region and in total, from request and bandwidth counts multiplied by each region\'s grid carbon intensity. ' +
+      'Use it for sustainability reporting, or as a carbon-aware deploy gate: with intensity-below set, the call ' +
+      'succeeds only if at least one region\'s grid intensity is below that many g CO2e/kWh, and otherwise returns ' +
+      'the same report as a tool error with exit code 69. Read-only; needs CLOUDCDN_ACCOUNT_KEY. days outside 1..30 ' +
+      'fails with exit code 64.',
+    annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
     schema: { type: 'object', properties: {
-      days: { type: 'number' }, region: { type: 'string' },
-      'intensity-below': { type: 'number' },
+      days: { type: 'number', description: 'Look-back window in days, 1 to 30. Default 7.' },
+      region: { type: 'string', description: 'Restrict to one region name, as cloudcdn_cost reports it.' },
+      'intensity-below': { type: 'number', description: 'Gate threshold in g CO2e/kWh, e.g. 250.' },
     } } },
 ];
 
@@ -3589,9 +3679,14 @@ const MCP_TOOLS = [
  * function. Captures stdout and stderr so the JSON-RPC channel stays
  * clean and the captured text is returned to the host.
  *
+ * Commands end a failed run with `process.exit(code)`, which in the
+ * long-lived server would stop it for every later request. While a tool
+ * runs, `process.exit` throws {@link McpToolExit} instead, and the exit
+ * code comes back to the host as a tool error.
+ *
  * @param {string} name - Tool name (must match a {@link MCP_TOOLS} entry).
  * @param {Object} args - Tool arguments (validated by the host).
- * @returns {Promise<{ stdout: string, stderr: string }>}
+ * @returns {Promise<{ stdout: string, stderr: string, exitCode: number }>}
  */
 async function mcpCall(name, args) {
   /* c8 ignore start -- the sole caller (`tools/call`) already passes
@@ -3600,20 +3695,18 @@ async function mcpCall(name, args) {
   /* c8 ignore stop */
   const sink = { out: [], err: [] };
   // Capture stdout temporarily so the JSON-RPC channel stays clean.
-  const orig = { write: process.stdout.write, errWrite: process.stderr.write };
+  const orig = { write: process.stdout.write, errWrite: process.stderr.write, exit: process.exit };
   process.stdout.write = (s) => { sink.out.push(String(s)); return true; };
   process.stderr.write = (s) => { sink.err.push(String(s)); return true; };
+  process.exit = (code) => { throw new McpToolExit(code); };
+  let exitCode = 0;
   try {
     switch (name) {
       case 'cloudcdn_health': await cmdHealth({ deep: flags.deep }); break;
       case 'cloudcdn_purge':  {
         if (flags.everything) await cmdPurge([], { everything: true });
         else if (flags.tags) await cmdPurge([], { tag: flags.tags });
-        /* c8 ignore start -- the `flags.urls || []` right arm calls
-           cmdPurge([], {}) which fatal()s and would kill the MCP server
-           process; only the truthy arm is exercised in tests. */
         else await cmdPurge(flags.urls || [], {});
-        /* c8 ignore stop */
         break;
       }
       case 'cloudcdn_assets': await cmdAssets([], flags); break;
@@ -3628,11 +3721,27 @@ async function mcpCall(name, args) {
       case 'cloudcdn_carbon':           await cmdCarbon(flags); break;
       default: throw new Error(`unknown tool: ${name}`);
     }
+  } catch (e) {
+    if (!(e instanceof McpToolExit)) throw e;
+    exitCode = e.code;
   } finally {
     process.stdout.write = orig.write;
     process.stderr.write = orig.errWrite;
+    process.exit = orig.exit;
   }
-  return { stdout: sink.out.join(''), stderr: sink.err.join('') };
+  return { stdout: sink.out.join(''), stderr: sink.err.join(''), exitCode };
+}
+
+/**
+ * Thrown in place of `process.exit` while an MCP tool runs, so a failed
+ * command ends that one call rather than the server.
+ */
+class McpToolExit extends Error {
+  /** @param {number} [code] - The exit code the command asked for. */
+  constructor(code = 0) {
+    super(`exit code ${code}`);
+    this.code = code;
+  }
 }
 
 /**
@@ -3812,14 +3921,19 @@ async function cmdMcpServe() {
         }});
       } else if (method === 'tools/list') {
         send({ jsonrpc: '2.0', id, result: {
-          tools: MCP_TOOLS.map((t) => ({ name: t.name, description: t.desc, inputSchema: t.schema })),
+          tools: MCP_TOOLS.map((t) => ({
+            name: t.name, title: t.title, description: t.desc,
+            inputSchema: t.schema, annotations: { title: t.title, ...t.annotations },
+          })),
         }});
       } else if (method === 'tools/call') {
         const { name, arguments: args } = params || {};
         const result = await mcpCall(name, args || {});
-        send({ jsonrpc: '2.0', id, result: {
-          content: [{ type: 'text', text: result.stdout + (result.stderr ? `\n${result.stderr}` : '') }],
-        }});
+        const text = result.stdout + (result.stderr ? `\n${result.stderr}` : '');
+        send({ jsonrpc: '2.0', id, result: result.exitCode
+          ? { content: [{ type: 'text', text: `${text}\n(exit code ${result.exitCode})` }], isError: true }
+          : { content: [{ type: 'text', text }] },
+        });
       } else if (method === 'resources/list') {
         send({ jsonrpc: '2.0', id, result: {
           resources: MCP_RESOURCES.map((r) => ({
