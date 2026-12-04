@@ -58,3 +58,20 @@ test('mcp: unknown method returns -32601', async () => {
   const r = JSON.parse(stdout.trim().split('\n').pop());
   assert.equal(r.error.code, -32601);
 });
+
+test('mcp: a failing tool call returns isError and the server keeps serving', async () => {
+  const { stdout } = await drive([
+    { jsonrpc: '2.0', id: 1, method: 'initialize', params: {} },
+    { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'cloudcdn_search', arguments: { q: '' } } },
+    { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'cloudcdn_purge', arguments: {} } },
+    { jsonrpc: '2.0', id: 4, method: 'tools/list', params: {} },
+  ]);
+  const responses = stdout.trim().split('\n').map((l) => JSON.parse(l));
+  for (const id of [2, 3]) {
+    const r = responses.find((x) => x.id === id);
+    assert.ok(r, `no response to request ${id}`);
+    assert.equal(r.result.isError, true);
+    assert.match(r.result.content[0].text, /exit code 64/);
+  }
+  assert.ok(responses.find((x) => x.id === 4), 'server stopped after a failing tool call');
+});

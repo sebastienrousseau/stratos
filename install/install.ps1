@@ -29,7 +29,7 @@ $Source = if ($env:CLOUDCDN_URL) {
 # Expected SHA-256 of stratos.mjs as delivered. Matches the source file
 # in git verbatim — Invoke-WebRequest -OutFile writes the response body
 # byte-for-byte. Bumped on each release.
-$ExpectedSha = 'ba70a5b03aad3c9a6ea2b3022152ddc88391233f6954cc1d1644759b23b53382'
+$ExpectedSha = 'ff90dca8dfd6796c5f31d8eb03cd1a949af9f8253fff360026982195158bd5e8'
 
 function Log-Info    ($m) { Write-Host "info: $m"    -ForegroundColor Blue }
 function Log-Success ($m) { Write-Host "success: $m" -ForegroundColor Green }

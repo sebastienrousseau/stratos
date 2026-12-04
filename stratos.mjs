@@ -3589,9 +3589,14 @@ const MCP_TOOLS = [
  * function. Captures stdout and stderr so the JSON-RPC channel stays
  * clean and the captured text is returned to the host.
  *
+ * Commands end a failed run with `process.exit(code)`, which in the
+ * long-lived server would stop it for every later request. While a tool
+ * runs, `process.exit` throws {@link McpToolExit} instead, and the exit
+ * code comes back to the host as a tool error.
+ *
  * @param {string} name - Tool name (must match a {@link MCP_TOOLS} entry).
  * @param {Object} args - Tool arguments (validated by the host).
- * @returns {Promise<{ stdout: string, stderr: string }>}
+ * @returns {Promise<{ stdout: string, stderr: string, exitCode: number }>}
  */
 async function mcpCall(name, args) {
   /* c8 ignore start -- the sole caller (`tools/call`) already passes
@@ -3600,20 +3605,18 @@ async function mcpCall(name, args) {
   /* c8 ignore stop */
   const sink = { out: [], err: [] };
   // Capture stdout temporarily so the JSON-RPC channel stays clean.
-  const orig = { write: process.stdout.write, errWrite: process.stderr.write };
+  const orig = { write: process.stdout.write, errWrite: process.stderr.write, exit: process.exit };
   process.stdout.write = (s) => { sink.out.push(String(s)); return true; };
   process.stderr.write = (s) => { sink.err.push(String(s)); return true; };
+  process.exit = (code) => { throw new McpToolExit(code); };
+  let exitCode = 0;
   try {
     switch (name) {
       case 'cloudcdn_health': await cmdHealth({ deep: flags.deep }); break;
       case 'cloudcdn_purge':  {
         if (flags.everything) await cmdPurge([], { everything: true });
         else if (flags.tags) await cmdPurge([], { tag: flags.tags });
-        /* c8 ignore start -- the `flags.urls || []` right arm calls
-           cmdPurge([], {}) which fatal()s and would kill the MCP server
-           process; only the truthy arm is exercised in tests. */
         else await cmdPurge(flags.urls || [], {});
-        /* c8 ignore stop */
         break;
       }
       case 'cloudcdn_assets': await cmdAssets([], flags); break;
@@ -3628,11 +3631,27 @@ async function mcpCall(name, args) {
       case 'cloudcdn_carbon':           await cmdCarbon(flags); break;
       default: throw new Error(`unknown tool: ${name}`);
     }
+  } catch (e) {
+    if (!(e instanceof McpToolExit)) throw e;
+    exitCode = e.code;
   } finally {
     process.stdout.write = orig.write;
     process.stderr.write = orig.errWrite;
+    process.exit = orig.exit;
   }
-  return { stdout: sink.out.join(''), stderr: sink.err.join('') };
+  return { stdout: sink.out.join(''), stderr: sink.err.join(''), exitCode };
+}
+
+/**
+ * Thrown in place of `process.exit` while an MCP tool runs, so a failed
+ * command ends that one call rather than the server.
+ */
+class McpToolExit extends Error {
+  /** @param {number} [code] - The exit code the command asked for. */
+  constructor(code = 0) {
+    super(`exit code ${code}`);
+    this.code = code;
+  }
 }
 
 /**
@@ -3817,9 +3836,11 @@ async function cmdMcpServe() {
       } else if (method === 'tools/call') {
         const { name, arguments: args } = params || {};
         const result = await mcpCall(name, args || {});
-        send({ jsonrpc: '2.0', id, result: {
-          content: [{ type: 'text', text: result.stdout + (result.stderr ? `\n${result.stderr}` : '') }],
-        }});
+        const text = result.stdout + (result.stderr ? `\n${result.stderr}` : '');
+        send({ jsonrpc: '2.0', id, result: result.exitCode
+          ? { content: [{ type: 'text', text: `${text}\n(exit code ${result.exitCode})` }], isError: true }
+          : { content: [{ type: 'text', text }] },
+        });
       } else if (method === 'resources/list') {
         send({ jsonrpc: '2.0', id, result: {
           resources: MCP_RESOURCES.map((r) => ({
