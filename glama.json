@@ -4,7 +4,7 @@
   "title": "stratos: CloudCDN control plane over the Model Context Protocol",
   "display_name": "Stratos MCP",
   "description": "Model Context Protocol server bundled in stratos, the official command-line client for the CloudCDN edge network. `stratos mcp serve` exposes 12 tools, 6 resources and 4 prompts over stdio so an agent can drive CloudCDN: service health, cache purge, asset listing, traffic insights (summary and top-N), AI alt text and image moderation, asset search, signed URLs, log queries, and cost and carbon estimates. The server starts without credentials and reads CLOUDCDN_ACCOUNT_KEY and CLOUDCDN_ACCESS_KEY from the environment per call. One zero-dependency Node 20+ ES module, published to npm with provenance.",
-  "version": "0.0.24",
+  "version": "0.0.25",
   "repository": "https://github.com/sebastienrousseau/stratos",
   "homepage": "https://github.com/sebastienrousseau/stratos#readme",
   "license": "Apache-2.0 OR MIT",
