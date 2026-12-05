@@ -3544,133 +3544,207 @@ async function cmdPasskey(positional /*, flags */) {
  */
 const MCP_TOOLS = [
   { name: 'cloudcdn_health', title: 'Check CloudCDN health',
-    desc: 'Check whether the CloudCDN edge is up before acting on it, or when another cloudcdn_ tool fails. ' +
-      'Calls GET /api/health and returns its JSON. With deep=true the server also reports each backing binding ' +
-      'as true or false under `bindings`, which is slower; use it to find which part is down. ' +
-      'Read-only and safe to repeat. Works without a key; an HTTP 5xx comes back as a tool error with exit code 75, a 4xx with 69.',
+    desc: 'Check whether the CloudCDN API is up before acting on it, or after another tool such as cloudcdn_purge or ' +
+      'cloudcdn_search fails, to tell an outage from a bad request. Calls GET /api/health (with ?deep=1 when deep is ' +
+      'true) and returns its JSON: status ("ok", or "degraded" when a required binding is down), timestamp (ISO 8601), ' +
+      'apiVersion, bindings (each backing binding\'s name mapped to true when it is configured), and checks, a list of ' +
+      'probes with name, configured, healthy, method and, for bindings the API can run without, optional. Without deep ' +
+      'each probe only checks that the binding exists (method "shape"); with deep the assets and KV probes make real ' +
+      'reads and add latencyMs, and error when they fail, which is slower. Read-only, stores nothing, safe to repeat, ' +
+      'needs no key. A degraded API answers HTTP 503: the request is retried (3 times by default), then the call fails ' +
+      'as a tool error carrying the same body and exit code 75. A network failure after the retries is a JSON-RPC error.',
     annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
     schema: { type: 'object', properties: {
-      deep: { type: 'boolean', description: 'Also check every backing binding. Default false.' },
+      deep: { type: 'boolean', description: 'true to probe the assets and KV bindings with real reads (slower; adds latencyMs ' +
+        'and error), after a "degraded" status, to see which binding is down. Omit or false for the quick existence check.' },
     } } },
   { name: 'cloudcdn_purge', title: 'Purge the CDN cache',
-    desc: 'Remove cached copies from the CloudCDN edge so the next request fetches the asset from origin. ' +
-      'Use it after replacing a file at the same path; it does not delete the asset itself. Give exactly one target: ' +
-      'urls (absolute URLs, e.g. ["https://cloudcdn.pro/acme/v1/hero.webp"]), tags (cache tags), or ' +
-      'everything=true for the whole zone. When several are given, everything wins over tags, and tags over urls. ' +
-      'Cannot be undone, and a full purge sends every request to origin until the cache refills, so prefer urls or tags. ' +
-      'Needs CLOUDCDN_ACCOUNT_KEY. Returns the purge API response; with no target the call fails with exit code 64.',
+    desc: 'Remove cached copies from the CloudCDN edge so the next request fetches the file from origin; the stored ' +
+      'file itself is not deleted. Use it after replacing a file at the same path. To find what to purge use ' +
+      'cloudcdn_assets or cloudcdn_insights_top; if the API seems down, check cloudcdn_health first. Give one target: ' +
+      'urls, tags, or everything=true for the whole zone; if several are given, everything wins over tags and tags over ' +
+      'urls. Calls POST /api/purge with CLOUDCDN_ACCOUNT_KEY and returns its JSON: success (boolean), purged (the urls ' +
+      'or tags sent, or "everything"), remaining_today (purges left of the daily allowance) and cloudflare (the upstream ' +
+      'purge API\'s raw response). Cannot be undone, and a full purge sends every request to origin until the cache ' +
+      'refills, so prefer urls or tags. Fails: no target, exit code 64; no CLOUDCDN_ACCOUNT_KEY, a JSON-RPC error; the ' +
+      'API rejects an empty list, more than 30 URLs or tags, URLs outside https://cloudcdn.pro/ and tags other than ' +
+      'letters, digits and hyphens (HTTP 400, exit code 69), a wrong key (HTTP 401, exit code 77), and more than 100 ' +
+      'purges a day (HTTP 429, exit code 75).',
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
     schema: { type: 'object', properties: {
-      urls: { type: 'array', items: { type: 'string' }, description: 'Absolute URLs to purge, one entry per cached object.' },
-      tags: { type: 'array', items: { type: 'string' }, description: 'Cache tags; purges every object carrying any of them.' },
-      everything: { type: 'boolean', description: 'Purge the whole zone. Takes precedence over tags and urls.' },
+      urls: { type: 'array', items: { type: 'string' }, description: 'Absolute URLs of cached files, at most 30: the CDN ' +
+        'origin plus a path from cloudcdn_assets or cloudcdn_insights_top, e.g. "https://cloudcdn.pro/acme/v1/hero.webp".' },
+      tags: { type: 'array', items: { type: 'string' }, description: 'Cache tags your deploy attached to files (letters, ' +
+        'digits and hyphens, e.g. "release-42"), at most 30; purges every file carrying any of them.' },
+      everything: { type: 'boolean', description: 'true to purge the whole zone. Overrides tags and urls; use it only when ' +
+        'no list of URLs or tags covers the change.' },
     } } },
   { name: 'cloudcdn_assets', title: 'List catalogue assets',
-    desc: 'List the assets stored on CloudCDN, one page at a time, filtered by project or file format. ' +
-      'Use it to enumerate or audit what exists (for example every webp in one project); to find assets by meaning or ' +
-      'name use cloudcdn_search instead. Calls GET /api/assets and returns that page of assets with the page count; ' +
-      'ask for page=2, 3, … until the page is empty. Read-only, uses CLOUDCDN_ACCESS_KEY when set.',
+    desc: 'List the files stored on CloudCDN, one page at a time, filtered by project and file format: use it to ' +
+      'enumerate or audit what exists, for example every webp in one project. To find files by what they show or by a ' +
+      'word in their name use cloudcdn_search instead; for the most requested files use cloudcdn_insights_top. Calls ' +
+      'GET /api/assets and returns a JSON array of that page\'s files, sorted by name, each with name (file name), path ' +
+      '(relative to the CDN root, e.g. "acme/v1/hero.webp"), project, category, format (file extension) and size ' +
+      '(bytes). The API puts 50 files on a page; ask for page 2, 3, ... until the array is empty. If the API answers ' +
+      'without a Data list, its JSON is returned unchanged. Read-only. Sends CLOUDCDN_ACCESS_KEY, or else ' +
+      'CLOUDCDN_ACCOUNT_KEY; without a valid key the API answers 401 (exit code 77). HTTP 429 or 5xx fail with exit ' +
+      'code 75 after retries, other 4xx with exit code 69.',
     annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
     schema: { type: 'object', properties: {
-      project: { type: 'string', description: 'Project (top-level folder) to list, e.g. "acme". Omit for all projects.' },
-      format: { type: 'string', description: 'File extension to keep, e.g. "webp", "svg" or "mp4".' },
-      page: { type: 'number', description: '1-based page number. Default 1.' },
+      project: { type: 'string', description: 'Project to list: the first path segment, as in the project field of an ' +
+        'earlier result, e.g. "acme". Omit for every project.' },
+      format: { type: 'string', description: 'File extension without the dot, as in the format field, e.g. "webp", ' +
+        '"svg" or "mp4". Omit for every format.' },
+      page: { type: 'number', description: '1-based page number: start at 1 and add 1 while the previous page was not ' +
+        'empty. Default 1.' },
     } } },
   { name: 'cloudcdn_insights_summary', title: 'Summarise traffic',
-    desc: 'Get one aggregate of CloudCDN traffic over the last N days: total requests, bandwidth and cache hit ratio. ' +
-      'Use it for a quick health or usage overview; for the busiest individual assets use ' +
-      'cloudcdn_insights_top, and for money or energy use cloudcdn_cost or cloudcdn_carbon. Calls ' +
-      'GET /api/insights/summary and returns its JSON. Read-only. days outside 1..90 fails with exit code 64.',
+    desc: 'Get one set of CloudCDN traffic totals over the last N days: use it for a usage overview, or to see whether ' +
+      'a change moved the cache hit rate. For the busiest individual files use cloudcdn_insights_top, for spend ' +
+      'cloudcdn_cost, for energy and emissions cloudcdn_carbon, and for individual log lines cloudcdn_logs_query. ' +
+      'Calls GET /api/insights/summary and returns its JSON: Period ({Days, Zone}, Zone "all" when not filtered), ' +
+      'TotalRequests, TotalBandwidth (human-readable, e.g. "1.2 GB"), TotalBandwidthBytes, CacheHitRate (a percentage ' +
+      'string such as "93.4%", or "N/A" without cache data), UniqueCountries and DateFetched (ISO 8601). With zone set, ' +
+      'only TotalRequests is narrowed to that zone\'s paths; the other figures stay account-wide. Read-only. days ' +
+      'outside 1..90 fails with exit code 64 before any request. Sends CLOUDCDN_ACCESS_KEY, or else ' +
+      'CLOUDCDN_ACCOUNT_KEY; without a valid key the API answers 401 (exit code 77).',
     annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
     schema: { type: 'object', properties: {
-      days: { type: 'number', description: 'Look-back window in days, 1 to 90. Default 7.' },
-      zone: { type: 'string', description: 'Restrict to one zone (hostname). Omit for every zone.' },
+      days: { type: 'number', description: 'Look-back window in whole days ending today (UTC), 1 to 90. Default 7.' },
+      zone: { type: 'string', description: 'Zone to count: the first path segment of its files, usually a project from ' +
+        'cloudcdn_assets, e.g. "acme". Omit for every zone.' },
     } } },
   { name: 'cloudcdn_insights_top', title: 'Rank the most requested assets',
-    desc: 'Rank the assets that received the most requests over the last N days, busiest first, with each one\'s ' +
-      'path, request count and bytes served. Use it to find what to optimise, cache longer, or purge after a release; ' +
-      'for totals across all assets use cloudcdn_insights_summary. Calls GET /api/insights/top-assets. Read-only. ' +
-      'days outside 1..90 fails with exit code 64.',
+    desc: 'Rank the files that received the most requests over the last N days, busiest first: use it to find what to ' +
+      'optimise, cache longer, or purge with cloudcdn_purge after a release. For totals across all files use ' +
+      'cloudcdn_insights_summary; to list files regardless of traffic use cloudcdn_assets. Calls ' +
+      'GET /api/insights/top-assets and returns a JSON array taken from the response\'s assets list (or its Data ' +
+      'list), each entry with path, requests and bytes as the API reports them; a response with neither list gives an ' +
+      'empty array. Read-only. days outside 1..90 fails with exit code 64 before any request. Sends ' +
+      'CLOUDCDN_ACCESS_KEY, or else CLOUDCDN_ACCOUNT_KEY; without a valid key the API answers 401 (exit code 77).',
     annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
     schema: { type: 'object', properties: {
-      days: { type: 'number', description: 'Look-back window in days, 1 to 90. Default 7.' },
-      limit: { type: 'number', description: 'How many assets to return. Default 10.' },
+      days: { type: 'number', description: 'Look-back window in whole days ending today (UTC), 1 to 90. Default 7.' },
+      limit: { type: 'number', description: 'How many files to return, busiest first. Default 10.' },
     } } },
   { name: 'cloudcdn_ai_alt', title: 'Write alt text for an image',
-    desc: 'Generate alt text for an image with CloudCDN\'s vision model, for accessibility or SEO. ' +
-      'Pass the absolute URL of an image the edge can fetch, typically one found with cloudcdn_assets or cloudcdn_search. ' +
-      'Calls GET /api/ai/alt-text and returns its JSON with the suggested text. Nothing is stored. ' +
-      'To check whether an image is safe to publish use cloudcdn_ai_moderate.',
+    desc: 'Generate alt text for one image with CloudCDN\'s vision model, for accessibility or SEO. To check whether ' +
+      'an image is safe to publish use cloudcdn_ai_moderate instead; to find images use cloudcdn_assets or ' +
+      'cloudcdn_search. Calls GET /api/ai/alt-text and returns its JSON: url (the path sent), alt (the suggested ' +
+      'text), model (the vision model), source ("ai" when generated now, "cached" when served from the API\'s cache), ' +
+      'degraded (true for a cached answer) and dateGenerated (ISO 8601). Changes nothing in the catalogue, but the API ' +
+      'caches the text per path for 24 hours, so a repeat call returns the same text. Fails: an absolute http(s) URL, ' +
+      'or a path containing "..", is rejected (HTTP 400, exit code 69); an image the API cannot fetch, HTTP 404 (exit ' +
+      'code 69); the vision model unavailable or its daily budget used up, HTTP 503 (exit code 75 after retries); no ' +
+      'valid key, HTTP 401 (exit code 77).',
     annotations: { readOnlyHint: true, idempotentHint: false, openWorldHint: true },
     schema: { type: 'object', properties: {
-      url: { type: 'string', description: 'Absolute image URL, e.g. "https://cloudcdn.pro/acme/v1/hero.webp".' },
+      url: { type: 'string', description: 'The image\'s path on the CDN, not an absolute URL: the path field from ' +
+        'cloudcdn_assets or cloudcdn_search with a leading slash, e.g. "/acme/v1/hero.webp".' },
     }, required: ['url'] } },
   { name: 'cloudcdn_ai_moderate', title: 'Classify an image for safety',
-    desc: 'Classify an image for unsafe content before publishing it. ' +
-      'Pass the absolute URL of an image the edge can fetch. Calls GET /api/ai/moderate and returns the ' +
-      'classification as JSON; deciding what to block is left to the caller. Nothing is stored or removed. ' +
-      'To describe an image instead use cloudcdn_ai_alt.',
+    desc: 'Classify one image for unsafe content before publishing it. To describe an image instead use ' +
+      'cloudcdn_ai_alt; to find images use cloudcdn_assets or cloudcdn_search. Calls GET /api/ai/moderate and returns ' +
+      'its JSON: url (the path sent), safe (true only when verdict is "safe"), verdict ("safe", "borderline" or ' +
+      '"unsafe"), categories (a score from 0 to 1 for each of nudity, violence, drugs, hateSymbols and gore), ' +
+      'reasoning (one sentence from the model), model, source ("ai" or "cached"), degraded (true for a cached answer) ' +
+      'and dateGenerated (ISO 8601). When the model\'s answer cannot be parsed, verdict is "borderline" with every ' +
+      'score 0. Deciding what to block is left to the caller; nothing is removed, and the API caches the verdict per ' +
+      'path for 24 hours. Fails: an absolute http(s) URL, or a path containing "..", is rejected (HTTP 400, exit code ' +
+      '69); an image the API cannot fetch, HTTP 404 (exit code 69); the vision model unavailable, HTTP 503 (exit code ' +
+      '75 after retries); no valid key, HTTP 401 (exit code 77).',
     annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
     schema: { type: 'object', properties: {
-      url: { type: 'string', description: 'Absolute image URL, e.g. "https://cloudcdn.pro/acme/v1/hero.webp".' },
+      url: { type: 'string', description: 'The image\'s path on the CDN, not an absolute URL: the path field from ' +
+        'cloudcdn_assets or cloudcdn_search with a leading slash, e.g. "/acme/v1/hero.webp".' },
     }, required: ['url'] } },
   { name: 'cloudcdn_search', title: 'Search assets',
-    desc: 'Find assets with CloudCDN\'s hybrid search (vector similarity plus fuzzy text match), ranked by relevance, e.g. q="dark logo" or ' +
-      'q="pricing hero". Returns each hit\'s path, score and type. Use it when you know what you want but not where ' +
-      'it is; to list everything in a project or format use cloudcdn_assets. Calls GET /api/search. Read-only. ' +
-      'An empty q fails with exit code 64.',
+    desc: 'Find files by meaning or by words in their name, ranked by relevance, e.g. q="dark logo" or q="pricing ' +
+      'hero": use it when you know what you want but not where it is. To list everything in a project or format use ' +
+      'cloudcdn_assets; to describe a hit use cloudcdn_ai_alt. Calls GET /api/search, which tries vector similarity ' +
+      'first and falls back to fuzzy matching on names and paths, and returns a JSON array of hits, best first, each ' +
+      'with name, path, project, category, format, size (bytes) and score (higher is closer). The API returns 20 hits ' +
+      'by default and at most 50. Read-only. An empty q fails with exit code 64 before any request; more than 100 ' +
+      'searches a minute (HTTP 429) or a server error fails with exit code 75 after retries.',
     annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
     schema: { type: 'object', properties: {
-      q: { type: 'string', description: 'Search text; must not be empty.' },
-      limit: { type: 'number', description: 'Maximum hits to return. Server default when omitted.' },
+      q: { type: 'string', description: 'What you are looking for, in words, e.g. "dark logo"; must not be empty.' },
+      limit: { type: 'number', description: 'Maximum hits to return. The API uses 20 when omitted and caps it at 50.' },
     }, required: ['q'] } },
   { name: 'cloudcdn_signed', title: 'Mint a signed URL',
-    desc: 'Create a time-limited URL for a private asset, to share it without making it public. Runs offline: it ' +
-      'computes an HMAC-SHA256 over the path and expiry locally and makes no network call, so it also works when ' +
-      'the API is down. The URL stops working at `expires`, an absolute Unix time in seconds (e.g. now + 3600 for ' +
-      'one hour), not a duration. The secret comes from `secret` or else SIGNED_URL_SECRET; without either the call ' +
-      'fails with exit code 78. Returns the URL as <CLOUDCDN_URL>/api/signed?path=…&expires=…&sig=….',
+    desc: 'Create a time-limited link to a private file, to share it without making it public. Runs offline: it ' +
+      'computes an HMAC-SHA256 signature locally, makes no network call and stores nothing, so it works when the API ' +
+      'is down; find the path with cloudcdn_assets or cloudcdn_search, and check the API with cloudcdn_health. ' +
+      'Returns one line of text, not JSON: <CLOUDCDN_URL>/api/signed?path=...&expires=...&sig=..., where path is the ' +
+      'URL-encoded file path, expires the expiry as given, and sig the 64-character hex signature. The signature ' +
+      'covers the length-prefixed form "<length>:<path>|<length>:<expires>", so the server that checks it needs the ' +
+      'same form and secret. expires is an absolute Unix time in seconds (e.g. now + 3600 for one hour), not a ' +
+      'duration, and is not compared with the clock: a past value gives a link that has already expired. The secret ' +
+      'comes from secret, else SIGNED_URL_SECRET from the environment, the stratos profile or the OS keychain. Fails: ' +
+      'no path or expires, exit code 64; no secret, exit code 78.',
     annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
     schema: { type: 'object', properties: {
-      path: { type: 'string', description: 'Asset path to sign, e.g. "/acme/v1/report.pdf".' },
-      expires: { type: 'number', description: 'Expiry as Unix time in seconds, e.g. 1767225600.' },
-      secret: { type: 'string', description: 'Signing secret. Prefer leaving it unset so SIGNED_URL_SECRET is used.' },
+      path: { type: 'string', description: 'File path to sign, with a leading slash: the path field from ' +
+        'cloudcdn_assets or cloudcdn_search, e.g. "/acme/v1/report.pdf". Signed exactly as given.' },
+      expires: { type: 'number', description: 'Expiry as Unix time in seconds: the current time plus the lifetime you ' +
+        'want, e.g. 1767225600.' },
+      secret: { type: 'string', description: 'Signing secret shared with the API. Leave it unset so SIGNED_URL_SECRET ' +
+        'is used and the secret stays out of the conversation.' },
     }, required: ['path', 'expires'] } },
   { name: 'cloudcdn_logs_query', title: 'Query edge logs',
-    desc: 'Read past CloudCDN edge log entries to investigate errors or a traffic spike. ' +
-      'Each entry has a timestamp, level and message. Narrow with level (e.g. "error" or "warn") and cap the size ' +
-      'with limit; for counts rather than entries use cloudcdn_insights_summary. Calls GET /api/logs. Read-only; ' +
-      'needs CLOUDCDN_ACCOUNT_KEY.',
+    desc: 'Read past CloudCDN API log entries to investigate errors or a traffic spike. For counts rather than ' +
+      'entries use cloudcdn_insights_summary; to check whether the API is up now use cloudcdn_health. Calls ' +
+      'GET /api/logs with CLOUDCDN_ACCOUNT_KEY and returns a JSON array taken from the response\'s logs list, each ' +
+      'entry with timestamp (ISO 8601), level ("error", "warn" or "info"), code (the event code) and message, plus ' +
+      'any context fields it was logged with; a response without a logs list gives an empty array. Read-only. Fails: ' +
+      'no CLOUDCDN_ACCOUNT_KEY, a JSON-RPC error; a wrong key, HTTP 401 (exit code 77); HTTP 429 or 5xx, exit code 75 ' +
+      'after retries.',
     annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
     schema: { type: 'object', properties: {
-      days: { type: 'number', description: 'Look-back window in days. Default 1.' },
-      level: { type: 'string', description: 'Only entries at this level, e.g. "error", "warn" or "info".' },
-      limit: { type: 'number', description: 'Maximum entries to return.' },
+      days: { type: 'number', description: 'Look-back window in days ending today (UTC). Default 1; the API reads at ' +
+        'most 7.' },
+      level: { type: 'string', description: 'Only entries at this level: "error", "warn" or "info". Omit for every ' +
+        'level.' },
+      limit: { type: 'number', description: 'Maximum entries to return. The API uses 100 when omitted and caps it at ' +
+        '500.' },
     } } },
   { name: 'cloudcdn_cost', title: 'Break down spend by region',
-    desc: 'Estimate what CloudCDN traffic cost over the last N days: one row per region with its cost_usd, and ' +
-      'total_usd. Uses the billing API when it answers; otherwise, or with projected=true, it projects cost from ' +
-      'usage statistics and the published rate card, and sets mode to "projected" instead of "actual". Use it for FinOps ' +
-      'questions; for energy and emissions use cloudcdn_carbon. Read-only; needs CLOUDCDN_ACCOUNT_KEY. ' +
-      'days outside 1..30 fails with exit code 64.',
+    desc: 'Estimate what CloudCDN traffic cost over the last N days, per region and in total, for FinOps questions. ' +
+      'For energy and emissions use cloudcdn_carbon, which reads the same usage; for traffic without prices use ' +
+      'cloudcdn_insights_summary. Reads per-region requests and bytes from GET /api/billing/usage; with ' +
+      'projected=true, or when that call fails, from GET /api/core/statistics instead, as one region named "global" ' +
+      'when the statistics have no regions list. Prices are always computed locally from the published rate card, ' +
+      '$0.20 per million requests plus $0.05 per GB. Returns JSON: days, mode ("actual" from billing usage, ' +
+      '"projected" from statistics), regions (each with region, requests, bandwidth_gb and cost_usd, rounded to cents) ' +
+      'and total_usd. When the billing call fails, its error text follows the JSON. Read-only. Fails: no ' +
+      'CLOUDCDN_ACCOUNT_KEY, a JSON-RPC error; days outside 1..30, exit code 64.',
     annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
     schema: { type: 'object', properties: {
       days: { type: 'number', description: 'Look-back window in days, 1 to 30. Default 7.' },
-      zone: { type: 'string', description: 'Restrict to one zone (hostname). Omit for every zone.' },
-      projected: { type: 'boolean', description: 'Skip the billing API and always project from usage. Default false.' },
+      zone: { type: 'string', description: 'Zone to restrict usage to, usually a project from cloudcdn_assets, e.g. ' +
+        '"acme"; passed to the usage endpoint as is. Omit for every zone.' },
+      projected: { type: 'boolean', description: 'true to skip /api/billing/usage and project from ' +
+        '/api/core/statistics. Default false.' },
     } } },
   { name: 'cloudcdn_carbon', title: 'Estimate energy and CO2e',
-    desc: 'Estimate the energy (kWh) and emissions (grams CO2e) of CloudCDN traffic over the last N days, per ' +
-      'region and in total, from request and bandwidth counts multiplied by each region\'s grid carbon intensity. ' +
-      'Use it for sustainability reporting, or as a carbon-aware deploy gate: with intensity-below set, the call ' +
-      'succeeds only if at least one region\'s grid intensity is below that many g CO2e/kWh, and otherwise returns ' +
-      'the same report as a tool error with exit code 69. Read-only; needs CLOUDCDN_ACCOUNT_KEY. days outside 1..30 ' +
-      'fails with exit code 64.',
+    desc: 'Estimate the energy (kWh) and emissions (grams CO2e) of CloudCDN traffic over the last N days, per region ' +
+      'and in total, for sustainability reporting or as a carbon-aware deploy gate. For money use cloudcdn_cost, which ' +
+      'reads the same usage. Reads per-region requests and bytes from GET /api/billing/usage, or from ' +
+      'GET /api/core/statistics when that fails. Energy is computed locally at 0.0000001 kWh per request plus 0.0002 ' +
+      'kWh per GB; grid intensity is a built-in average per region (400 g/kWh for a region it does not know), or the ' +
+      'live value from api.electricitymap.org when the API tags a region with an electricity_maps_zone. Returns JSON: ' +
+      'days; regions, each with region, requests, bandwidth_gb, compute_kwh, transfer_kwh, total_kwh, ' +
+      'intensity_g_per_kwh, intensity_source ("static" or "electricity_maps") and co2e_g; and totals (total_kwh, ' +
+      'total_co2e_g). With intensity-below set it also returns threshold and cleanest (the lowest regional ' +
+      'intensity), and unless cleanest is below threshold the call fails with exit code 69, still carrying the report. ' +
+      'Read-only. Fails: no CLOUDCDN_ACCOUNT_KEY, a JSON-RPC error; days outside 1..30, exit code 64.',
     annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
     schema: { type: 'object', properties: {
       days: { type: 'number', description: 'Look-back window in days, 1 to 30. Default 7.' },
-      region: { type: 'string', description: 'Restrict to one region name, as cloudcdn_cost reports it.' },
-      'intensity-below': { type: 'number', description: 'Gate threshold in g CO2e/kWh, e.g. 250.' },
+      region: { type: 'string', description: 'One region, as named in the region field of an earlier cloudcdn_carbon ' +
+        'or cloudcdn_cost result, e.g. "eu-north"; passed to the usage endpoint as is.' },
+      'intensity-below': { type: 'number', description: 'Deploy-gate threshold in g CO2e/kWh, e.g. 250: the call ' +
+        'succeeds only if some region\'s intensity is below it. Omit to report without gating.' },
     } } },
 ];
 
@@ -3854,7 +3928,7 @@ const MCP_PROMPTS = [
     ],
     render: ({ project, format = 'jpg' }) => [
       'List every ' + format + ' asset in `' + project + '` via the `cloudcdn_assets` tool.',
-      'For each one, call `cloudcdn_ai_alt` with the absolute URL and collect the results into',
+      'For each one, call `cloudcdn_ai_alt` with its path (leading slash) and collect the results into',
       'a markdown table `| path | alt text |`. Skip any that error and report them at the end.',
     ].join('\n'),
   },

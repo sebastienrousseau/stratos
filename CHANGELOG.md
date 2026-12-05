@@ -12,6 +12,28 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ## [Unreleased]
 
+### Changed
+
+- **MCP tool descriptions name every result field.** None of the 12
+  tools has an output schema, so the description is where a client
+  learns what a call returns. Each description now names the fields of
+  its JSON result and their formats (for example `cloudcdn_ai_moderate`:
+  `url`, `safe`, `verdict`, `categories`, `reasoning`, `model`,
+  `source`, `degraded`, `dateGenerated`), names the sibling tool to use
+  instead, says what the call stores or caches, and lists its failure
+  cases with their exit codes. Parameter descriptions say where a value
+  comes from, such as a `path` field from `cloudcdn_assets`. The
+  wording was checked against the handlers and the CloudCDN API source,
+  which corrected four claims: `cloudcdn_ai_alt` and
+  `cloudcdn_ai_moderate` take a path on the CDN, because the API
+  rejects absolute URLs (the `alt_text_batch` prompt said the same and
+  is fixed too); `cloudcdn_assets` returns the page's files without a
+  page count; `cloudcdn_health` reports `bindings` with or without
+  `deep`; and `cloudcdn_cost` always prices usage from the rate card,
+  whichever endpoint the usage came from. `test/v025-mcp-descriptions.test.mjs` calls every tool through
+  `stratos mcp serve` and fails when a description omits a returned
+  field or names no sibling.
+
 ### Fixed
 
 - **Homebrew smoke test in the release workflow.** Homebrew now refuses
