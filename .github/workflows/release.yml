@@ -169,7 +169,7 @@ jobs:
       - name: Attach release artefacts + populate body
         uses: softprops/action-gh-release@v3
         with:
-          name: '@sebastienrousseau/stratos ${{ steps.notes.outputs.version }}'
+          name: 'stratos ${{ steps.notes.outputs.version }}'
           body_path: dist/release-notes.md
           files: |
             stratos.mjs
@@ -521,29 +521,49 @@ jobs:
           VERSION: ${{ steps.ver.outputs.version }}
         run: |
           set -euo pipefail
-          git config --global user.email "github-actions[bot]@users.noreply.github.com"
-          git config --global user.name  "github-actions[bot]"
-          git clone "https://x-access-token:${GH_TOKEN}@github.com/sebastienrousseau/homebrew-tap.git" tap
-          cp stratos.rb tap/Formula/stratos.rb
-          cd tap
-          git add Formula/stratos.rb
-          if git diff --cached --quiet; then
-            echo "no changes — tap is already at v${VERSION}"
+          repo=sebastienrousseau/homebrew-tap
+          path=Formula/stratos.rb
+          branch="stratos-v${VERSION}"
+          main_sha="$(gh api "repos/${repo}/git/ref/heads/main" --jq .object.sha)"
+          if gh api "repos/${repo}/contents/${path}?ref=${main_sha}" --jq .content 2>/dev/null \
+               | base64 -d 2>/dev/null | cmp -s - stratos.rb; then
+            echo "no changes: tap is already at v${VERSION}"
             exit 0
           fi
-          branch="stratos-v${VERSION}"
-          if gh pr list --head "$branch" --state open --json number --jq 'length > 0' | grep -q true; then
+          if gh pr list --repo "$repo" --head "$branch" --state open --json number --jq 'length > 0' | grep -q true; then
             echo "a pull request for stratos ${VERSION} is already open"
             exit 0
           fi
-          git switch -c "$branch"
-          git commit \
-            -m "stratos ${VERSION}" \
-            -m "Auto-bumped by the upstream release workflow. brew upgrade stratos"
           # A branch with no open PR is left over from a failed attempt and
-          # is the bot's own, so the rebuilt commit replaces it.
-          git push --force --set-upstream origin "$branch"
-          gh pr create --base main --head "$branch" \
+          # is the bot's own, so it is reset to main before the new commit.
+          if gh api "repos/${repo}/git/ref/heads/${branch}" >/dev/null 2>&1; then
+            gh api -X PATCH "repos/${repo}/git/refs/heads/${branch}" \
+              -f sha="$main_sha" -F force=true >/dev/null
+          else
+            gh api "repos/${repo}/git/refs" \
+              -f ref="refs/heads/${branch}" -f sha="$main_sha" >/dev/null
+          fi
+          # main requires verified signatures. A commit made with git and
+          # pushed is unsigned; one made through createCommitOnBranch is
+          # signed by GitHub.
+          jq -n --arg repo "$repo" --arg branch "$branch" --arg head "$main_sha" \
+                --arg path "$path" --arg contents "$(base64 -w0 stratos.rb)" \
+                --arg headline "stratos ${VERSION}" \
+                --arg body "Auto-bumped by the upstream release workflow. brew upgrade stratos" \
+            '{query: "mutation($input: CreateCommitOnBranchInput!) { createCommitOnBranch(input: $input) { commit { oid } } }",
+              variables: {input: {
+                branch: {repositoryNameWithOwner: $repo, branchName: $branch},
+                expectedHeadOid: $head,
+                message: {headline: $headline, body: $body},
+                fileChanges: {additions: [{path: $path, contents: $contents}]}}}}' \
+            > commit.json
+          oid="$(gh api graphql --input commit.json --jq .data.createCommitOnBranch.commit.oid)"
+          verified="$(gh api "repos/${repo}/commits/${oid}" --jq .commit.verification.verified)"
+          if [ "$verified" != true ]; then
+            echo "::error title=tap-bump::commit ${oid} is not signed; ${repo} main will refuse to merge it"
+            exit 1
+          fi
+          gh pr create --repo "$repo" --base main --head "$branch" \
             --title "stratos ${VERSION}" \
             --body "Updates Formula/stratos.rb to the stratos v${VERSION} release (https://github.com/sebastienrousseau/stratos/releases/tag/v${VERSION})."
 
@@ -596,30 +616,49 @@ jobs:
           VERSION: ${{ steps.ver.outputs.version }}
         run: |
           set -euo pipefail
-          git config --global user.email "github-actions[bot]@users.noreply.github.com"
-          git config --global user.name  "github-actions[bot]"
-          git clone "https://x-access-token:${GH_TOKEN}@github.com/sebastienrousseau/scoop-bucket.git" bucket
-          mkdir -p bucket/bucket
-          cp stratos.scoop.json bucket/bucket/stratos.json
-          cd bucket
-          git add bucket/stratos.json
-          if git diff --cached --quiet; then
-            echo "no changes — bucket is already at v${VERSION}"
+          repo=sebastienrousseau/scoop-bucket
+          path=bucket/stratos.json
+          branch="stratos-v${VERSION}"
+          main_sha="$(gh api "repos/${repo}/git/ref/heads/main" --jq .object.sha)"
+          if gh api "repos/${repo}/contents/${path}?ref=${main_sha}" --jq .content 2>/dev/null \
+               | base64 -d 2>/dev/null | cmp -s - stratos.scoop.json; then
+            echo "no changes: bucket is already at v${VERSION}"
             exit 0
           fi
-          branch="stratos-v${VERSION}"
-          if gh pr list --head "$branch" --state open --json number --jq 'length > 0' | grep -q true; then
+          if gh pr list --repo "$repo" --head "$branch" --state open --json number --jq 'length > 0' | grep -q true; then
             echo "a pull request for stratos ${VERSION} is already open"
             exit 0
           fi
-          git switch -c "$branch"
-          git commit \
-            -m "stratos ${VERSION}" \
-            -m "Auto-bumped by the upstream release workflow. scoop update stratos"
           # A branch with no open PR is left over from a failed attempt and
-          # is the bot's own, so the rebuilt commit replaces it.
-          git push --force --set-upstream origin "$branch"
-          gh pr create --base main --head "$branch" \
+          # is the bot's own, so it is reset to main before the new commit.
+          if gh api "repos/${repo}/git/ref/heads/${branch}" >/dev/null 2>&1; then
+            gh api -X PATCH "repos/${repo}/git/refs/heads/${branch}" \
+              -f sha="$main_sha" -F force=true >/dev/null
+          else
+            gh api "repos/${repo}/git/refs" \
+              -f ref="refs/heads/${branch}" -f sha="$main_sha" >/dev/null
+          fi
+          # main requires verified signatures. A commit made with git and
+          # pushed is unsigned; one made through createCommitOnBranch is
+          # signed by GitHub.
+          jq -n --arg repo "$repo" --arg branch "$branch" --arg head "$main_sha" \
+                --arg path "$path" --arg contents "$(base64 -w0 stratos.scoop.json)" \
+                --arg headline "stratos ${VERSION}" \
+                --arg body "Auto-bumped by the upstream release workflow. scoop update stratos" \
+            '{query: "mutation($input: CreateCommitOnBranchInput!) { createCommitOnBranch(input: $input) { commit { oid } } }",
+              variables: {input: {
+                branch: {repositoryNameWithOwner: $repo, branchName: $branch},
+                expectedHeadOid: $head,
+                message: {headline: $headline, body: $body},
+                fileChanges: {additions: [{path: $path, contents: $contents}]}}}}' \
+            > commit.json
+          oid="$(gh api graphql --input commit.json --jq .data.createCommitOnBranch.commit.oid)"
+          verified="$(gh api "repos/${repo}/commits/${oid}" --jq .commit.verification.verified)"
+          if [ "$verified" != true ]; then
+            echo "::error title=scoop-bump::commit ${oid} is not signed; ${repo} main will refuse to merge it"
+            exit 1
+          fi
+          gh pr create --repo "$repo" --base main --head "$branch" \
             --title "stratos ${VERSION}" \
             --body "Updates bucket/stratos.json to the stratos v${VERSION} release (https://github.com/sebastienrousseau/stratos/releases/tag/v${VERSION})."
 
