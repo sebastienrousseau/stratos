@@ -1360,15 +1360,19 @@ const HELP_BY_COMMAND = {
     'a line-by-line issue list otherwise. Offline; no API call.\n',
   cost:
     'stratos cost [--days N] [--zone Z] [--projected]\n\n' +
-    'Spend breakdown by region. Reads /api/billing/usage when available;\n' +
-    'falls back to projecting from /api/core/statistics × the published\n' +
-    'rate card (--projected forces the projection mode explicitly).\n\n' +
+    'Spend breakdown by region. Reads /api/billing/usage when the API has\n' +
+    'it (cloudcdn.pro does not today); otherwise projects the account\n' +
+    'totals from /api/core/statistics × the published rate card as one\n' +
+    'region, "global" (--projected skips the billing call). Exits 69 if\n' +
+    'the statistics carry no totals, rather than reporting zero.\n\n' +
     'Output columns: region, requests, bandwidth_gb, cost_usd.\n',
   carbon:
     'stratos carbon [--days N] [--region X] [--intensity-below N]\n\n' +
     'Energy and CO2e attribution for cached traffic. gCO2e/kWh comes\n' +
     'from the Electricity Maps public API (free tier); on failure falls\n' +
-    'back to documented per-region defaults.\n\n' +
+    'back to documented per-region defaults. Usage comes from\n' +
+    '/api/billing/usage, else the /api/core/statistics totals as one\n' +
+    'region, "global" (see stratos cost --help).\n\n' +
     '--intensity-below N is the carbon-aware deploy gate: exits 0 if\n' +
     'at least one region\'s grid intensity is below the threshold, 69\n' +
     'otherwise. Use as:  stratos carbon --intensity-below 250 && stratos deploy\n\n' +
@@ -2255,8 +2259,16 @@ async function cmdAssets(positional, flags) {
     return r;
   };
 
+  // functions/api/assets.js: { Pagination: { Page, PerPage, TotalItems,
+  // TotalPages }, Filters, DateFetched, Data: [{ name, path, project,
+  // category, format, size }] }.
+  const columns = [
+    { header: 'PATH', key: 'path' },
+    { header: 'FORMAT', key: 'format' },
+    { header: 'SIZE', key: 'size' },
+  ];
   if (flags.all) {
-    // Auto-paginate until TotalPages or an empty page.
+    // Auto-paginate until Pagination.TotalPages or an empty page.
     const acc = [];
     let page = 1;
     let total;
@@ -2264,7 +2276,7 @@ async function cmdAssets(positional, flags) {
       const { body } = await get(page);
       if (!body || !Array.isArray(body.Data)) break;
       acc.push(...body.Data);
-      total = body.TotalPages;
+      total = body.Pagination?.TotalPages;
       if (FLAGS_GLOBAL.verbose) info(`page ${page}/${total ?? '?'} → ${body.Data.length} rows`);
       if (body.Data.length === 0) break;
       if (total !== undefined && page >= total) break;
@@ -2274,25 +2286,16 @@ async function cmdAssets(positional, flags) {
       if (page > 1000) { warn('safety cap at 1000 pages'); break; }
       /* c8 ignore stop */
     }
-    emitList(acc, [
-      { header: 'PATH', key: 'Path' },
-      { header: 'FORMAT', key: 'Format' },
-      { header: 'SIZE', key: 'Size' },
-      { header: 'TYPE', key: 'ContentType' },
-    ]);
+    emitList(acc, columns);
     info(`${acc.length} asset(s) across ${page} page(s)`);
     return;
   }
 
   const { body, status } = await get(flags.page);
   if (body && Array.isArray(body.Data)) {
-    emitList(body.Data, [
-      { header: 'PATH', key: 'Path' },
-      { header: 'FORMAT', key: 'Format' },
-      { header: 'SIZE', key: 'Size' },
-      { header: 'TYPE', key: 'ContentType' },
-    ]);
-    if (body.Page !== undefined) info(`page ${body.Page} of ${body.TotalPages ?? '?'} · pass --all to fetch every page`);
+    emitList(body.Data, columns);
+    const p = body.Pagination;
+    if (p?.Page !== undefined) info(`page ${p.Page} of ${p.TotalPages ?? '?'} · pass --all to fetch every page`);
   } else {
     emit(body, status);
   }
@@ -2314,6 +2317,18 @@ async function getJson(path, flags, role = 'read') {
   const { ok, status, body } = await jsonReq(path, { flags }, { role });
   if (!ok) { emitFailure(body, status); process.exit(exitForStatus(status)); }
   return body;
+}
+
+/**
+ * The list a cloudcdn.pro response carries under `key`, or an empty
+ * array when the body has no such list.
+ *
+ * @param {any}    body - Parsed response body.
+ * @param {string} key  - Envelope field holding the list, e.g. `Entries`.
+ * @returns {Array<any>}
+ */
+function listOf(body, key) {
+  return Array.isArray(body?.[key]) ? body[key] : [];
 }
 
 /**
@@ -2352,12 +2367,11 @@ async function cmdInsights(positional, flags) {
         days: String(daysParam(flags)),
         limit: String(flags.limit || 10),
       });
+      // functions/api/insights/top-assets.js: { Period, Assets: [{ Path, Requests }], DateFetched }.
       const body = await getJson('/api/insights/top-assets?' + params, flags);
-      const rows = body.assets || body.Data || (Array.isArray(body) ? body : []);
-      emitList(rows, [
-        { header: 'PATH', key: 'path' },
-        { header: 'REQUESTS', key: 'requests' },
-        { header: 'BYTES', key: 'bytes' },
+      emitList(listOf(body, 'Assets'), [
+        { header: 'PATH', key: 'Path' },
+        { header: 'REQUESTS', key: 'Requests' },
       ]);
       return;
     }
@@ -2376,12 +2390,11 @@ async function cmdInsights(positional, flags) {
     case 'geo':
     case 'geography': {
       const params = new URLSearchParams({ days: String(daysParam(flags)) });
+      // functions/api/insights/geography.js: { Period, Countries: [{ CountryCode, Requests }], DateFetched }.
       const body = await getJson('/api/insights/geography?' + params, flags);
-      const rows = body.countries || body.Data || (Array.isArray(body) ? body : []);
-      emitList(rows, [
-        { header: 'COUNTRY', key: 'country' },
-        { header: 'REQUESTS', key: 'requests' },
-        { header: 'BYTES', key: 'bytes' },
+      emitList(listOf(body, 'Countries'), [
+        { header: 'COUNTRY', key: 'CountryCode' },
+        { header: 'REQUESTS', key: 'Requests' },
       ]);
       return;
     }
@@ -2432,9 +2445,9 @@ async function cmdAudit(flags) {
   const params = new URLSearchParams({ days: String(days) });
   if (flags.action) params.set('action', flags.action);
   if (flags.limit) params.set('limit', String(flags.limit));
+  // functions/api/core/audit-logs.js: { Period, Entries, Count, DateFetched }.
   const body = await getJson('/api/core/audit-logs?' + params, flags, 'control');
-  const rows = body.logs || body.Data || (Array.isArray(body) ? body : []);
-  emitList(rows, [
+  emitList(listOf(body, 'Entries'), [
     { header: 'TIME',    key: 'timestamp' },
     { header: 'ACTION',  key: 'action' },
     { header: 'ACTOR',   key: 'actor' },
@@ -2445,8 +2458,10 @@ async function cmdAudit(flags) {
 // ─────────────────────────────────────────────────────────────────────────────
 // FinOps & sustainability — `stratos cost` and `stratos carbon`.
 //
-// Both commands query the same `/api/billing/usage` endpoint for
-// per-region requests + bytes-transferred, then layer on top:
+// Both commands read the same usage (readUsage): per-region requests +
+// bytes from `/api/billing/usage` where the API has it, else the
+// account totals from `/api/core/statistics` as one "global" region.
+// On top of that usage:
 //
 //   cost   → multiply by published rate-card → $/region
 //   carbon → multiply by energy coefficients → kWh/region
@@ -2561,11 +2576,41 @@ function validateRulesFile(file, content) {
 }
 
 /**
+ * Usage for `cost` and `carbon`: requests and bytes per region. Reads
+ * GET /api/billing/usage unless `projected`; when that call is not
+ * answered with 2xx (cloudcdn.pro has no such endpoint, so today it is
+ * a 404), projects from the account totals in GET /api/core/statistics
+ * (`Summary.TotalRequests`, `Summary.TotalBandwidth` in bytes) as one
+ * region named `global`, because the statistics have no regional
+ * split. Statistics without those totals end the command with
+ * `EX.UNAVAILABLE` rather than reporting zero usage.
+ *
+ * @param {URLSearchParams} params    - Query forwarded to both endpoints.
+ * @param {Object}          flags     - Parsed CLI flags.
+ * @param {boolean}         projected - Skip the billing endpoint.
+ * @returns {Promise<{ mode: 'actual'|'projected', regions: Array<Object> }>}
+ */
+async function readUsage(params, flags, projected) {
+  if (!projected) {
+    const r = await jsonReq('/api/billing/usage?' + params, { flags }, { role: 'control' });
+    if (r.ok) return { mode: 'actual', regions: listOf(r.body, 'regions') };
+    info(`billing usage unavailable (HTTP ${r.status}); projecting from /api/core/statistics`);
+  }
+  const stats = await getJson('/api/core/statistics?' + params, flags, 'control');
+  const sum = stats?.Summary;
+  if (typeof sum?.TotalRequests !== 'number' || typeof sum?.TotalBandwidth !== 'number') {
+    fatal('usage unavailable: /api/core/statistics has no Summary.TotalRequests and Summary.TotalBandwidth.',
+      EX.UNAVAILABLE, 'unavailable');
+  }
+  return { mode: 'projected', regions: [{ name: 'global', requests: sum.TotalRequests, bytes: sum.TotalBandwidth }] };
+}
+
+/**
  * `stratos cost [--days N] [--projected]` — spend breakdown by
- * region. When `--projected` is passed or the cost endpoint is
- * unavailable, computes a projection from usage × the published rate
- * card. The latter is the common case during CloudCDN's rollout of
- * the billing API and lets the command work even before the API ships.
+ * region. When `--projected` is passed or the billing endpoint does not
+ * answer 2xx, projects the statistics totals × the published rate card
+ * (see {@link readUsage}). cloudcdn.pro has no billing endpoint today,
+ * so the projection is what users get.
  *
  * @param {Object} flags - `--days` (default 30), `--projected`, `--zone`, `--output`.
  * @returns {Promise<void>}
@@ -2575,32 +2620,12 @@ async function cmdCost(flags) {
   const params = new URLSearchParams({ days: String(days) });
   if (flags.zone) params.set('zone', flags.zone);
 
-  let usage;
-  try {
-    // Prefer the dedicated cost endpoint if the deployment has it.
-    if (!flags.projected) {
-      usage = await getJson('/api/billing/usage?' + params, flags, 'control');
-    }
-  /* c8 ignore start -- network-conditional defensive fallback: caller
-     hit a non-2xx that emitFailure didn't already exit on, or jsonReq
-     threw on retries-exhausted. Covered by manual QA. */
-  } catch (e) {
-    if (!flags.quiet) info(`billing endpoint unavailable (${e.message}); projecting from /api/core/statistics`);
-    usage = null;
-  }
-  /* c8 ignore stop */
-
-  if (!usage) {
-    // Project from /api/core/statistics × rate-card.
-    const stats = await getJson('/api/core/statistics?' + params, flags, 'control');
-    const regions = Array.isArray(stats?.regions) ? stats.regions : [{ name: 'global', requests: stats?.requests || 0, bytes: stats?.bytes || 0 }];
-    usage = { mode: 'projected', days, regions };
-  }
+  const usage = await readUsage(params, flags, flags.projected);
 
   /* c8 ignore start -- defensive nullish-coalesce arms: if a future
      billing API response omits regions or returns a row without
      requests/bytes, we default to 0 rather than crashing. */
-  const rows = (usage.regions || []).map((r) => {
+  const rows = usage.regions.map((r) => {
     const requests = Number(r.requests || 0);
     const gb       = Number(r.bytes || 0) / (1024 ** 3);
     const cost = (requests / 1_000_000) * COST_RATES.per_million_requests
@@ -2614,7 +2639,7 @@ async function cmdCost(flags) {
   });
   /* c8 ignore stop */
   const total = rows.reduce((s, r) => s + r.cost_usd, 0);
-  emit({ days, mode: usage.mode || 'actual', regions: rows, total_usd: Math.round(total * 100) / 100 });
+  emit({ days, mode: usage.mode, regions: rows, total_usd: Math.round(total * 100) / 100 });
 }
 
 /**
@@ -2661,23 +2686,13 @@ async function cmdCarbon(flags) {
   const params = new URLSearchParams({ days: String(days) });
   if (flags.region) params.set('region', flags.region);
 
-  let usage;
-  try {
-    usage = await getJson('/api/billing/usage?' + params, flags, 'control');
-  /* c8 ignore start -- defensive fallback; covered by manual QA. */
-  } catch (e) {
-    if (!flags.quiet) info(`billing endpoint unavailable (${e.message}); projecting from /api/core/statistics`);
-    const stats = await getJson('/api/core/statistics?' + params, flags, 'control');
-    const regions = Array.isArray(stats?.regions) ? stats.regions : [{ name: 'global', requests: stats?.requests || 0, bytes: stats?.bytes || 0 }];
-    usage = { regions };
-  }
-  /* c8 ignore stop */
+  const usage = await readUsage(params, flags, false);
 
   const liveLookup = !!flags['no-live-intensity'];
   /* c8 ignore start -- defensive nullish-coalesce arms (see cmdCost
      for the same pattern + rationale). */
   const regions = [];
-  for (const r of (usage.regions || [])) {
+  for (const r of usage.regions) {
     const requests   = Number(r.requests || 0);
     const gb         = Number(r.bytes || 0) / (1024 ** 3);
   /* c8 ignore stop */
@@ -2958,9 +2973,9 @@ async function cmdTokens(positional, flags) {
   const sub = positional[0] || 'list';
   switch (sub) {
     case 'list': {
+      // functions/api/tokens.js: { Tokens, Count }.
       const body = await getJson('/api/tokens', flags, 'control');
-      const rows = body.tokens || body.Data || (Array.isArray(body) ? body : []);
-      emitList(rows, [
+      emitList(listOf(body, 'Tokens'), [
         { header: 'ID', key: 'id' },
         { header: 'NAME', key: 'name' },
         { header: 'SCOPES', get: (r) => (r.scopes || []).join(',') },
@@ -3019,9 +3034,9 @@ async function cmdWebhooks(positional, flags) {
   const sub = positional[0] || 'list';
   switch (sub) {
     case 'list': {
+      // functions/api/webhooks.js: { Webhooks, Count }.
       const body = await getJson('/api/webhooks', flags, 'control');
-      const rows = body.webhooks || body.Data || (Array.isArray(body) ? body : []);
-      emitList(rows, [
+      emitList(listOf(body, 'Webhooks'), [
         { header: 'ID', key: 'id' },
         { header: 'URL', key: 'url' },
         { header: 'EVENTS', get: (r) => (r.events || []).join(',') },
@@ -3278,9 +3293,9 @@ async function cmdLogs(positional, flags) {
     const params = new URLSearchParams({ days: String(Number(flags.days || 1)) });
     if (flags.level) params.set('level', flags.level);
     if (flags.limit) params.set('limit', String(flags.limit));
+    // functions/api/logs.js: { Period, Entries, Count, DateFetched }.
     const body = await getJson('/api/logs?' + params, flags, 'control');
-    const rows = body.logs || (Array.isArray(body) ? body : []);
-    emitList(rows, [
+    emitList(listOf(body, 'Entries'), [
       { header: 'TIME', key: 'timestamp' },
       { header: 'LEVEL', key: 'level' },
       { header: 'MSG', key: 'message' },
@@ -3619,9 +3634,9 @@ const MCP_TOOLS = [
     desc: 'Rank the files that received the most requests over the last N days, busiest first: use it to find what to ' +
       'optimise, cache longer, or purge with cloudcdn_purge after a release. For totals across all files use ' +
       'cloudcdn_insights_summary; to list files regardless of traffic use cloudcdn_assets. Calls ' +
-      'GET /api/insights/top-assets and returns a JSON array taken from the response\'s assets list (or its Data ' +
-      'list), each entry with path, requests and bytes as the API reports them; a response with neither list gives an ' +
-      'empty array. Read-only. days outside 1..90 fails with exit code 64 before any request. Sends ' +
+      'GET /api/insights/top-assets and returns the response\'s Assets list as a JSON array, each entry with Path ' +
+      '(with a leading slash, e.g. "/acme/v1/hero.webp") and Requests (the request count over the window); the API ' +
+      'reports no bytes per file. A response without an Assets list gives an empty array. Read-only. days outside 1..90 fails with exit code 64 before any request. Sends ' +
       'CLOUDCDN_ACCESS_KEY, or else CLOUDCDN_ACCOUNT_KEY; without a valid key the API answers 401 (exit code 77).',
     annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
     schema: { type: 'object', properties: {
@@ -3697,9 +3712,9 @@ const MCP_TOOLS = [
   { name: 'cloudcdn_logs_query', title: 'Query edge logs',
     desc: 'Read past CloudCDN API log entries to investigate errors or a traffic spike. For counts rather than ' +
       'entries use cloudcdn_insights_summary; to check whether the API is up now use cloudcdn_health. Calls ' +
-      'GET /api/logs with CLOUDCDN_ACCOUNT_KEY and returns a JSON array taken from the response\'s logs list, each ' +
-      'entry with timestamp (ISO 8601), level ("error", "warn" or "info"), code (the event code) and message, plus ' +
-      'any context fields it was logged with; a response without a logs list gives an empty array. Read-only. Fails: ' +
+      'GET /api/logs with CLOUDCDN_ACCOUNT_KEY and returns the response\'s Entries list as a JSON array, newest ' +
+      'first, each entry with timestamp (ISO 8601), level ("error", "warn" or "info"), code (the event code) and message, plus ' +
+      'any context fields it was logged with; a response without an Entries list gives an empty array. Read-only. Fails: ' +
       'no CLOUDCDN_ACCOUNT_KEY, a JSON-RPC error; a wrong key, HTTP 401 (exit code 77); HTTP 429 or 5xx, exit code 75 ' +
       'after retries.',
     annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
@@ -3714,38 +3729,44 @@ const MCP_TOOLS = [
   { name: 'cloudcdn_cost', title: 'Break down spend by region',
     desc: 'Estimate what CloudCDN traffic cost over the last N days, per region and in total, for FinOps questions. ' +
       'For energy and emissions use cloudcdn_carbon, which reads the same usage; for traffic without prices use ' +
-      'cloudcdn_insights_summary. Reads per-region requests and bytes from GET /api/billing/usage; with ' +
-      'projected=true, or when that call fails, from GET /api/core/statistics instead, as one region named "global" ' +
-      'when the statistics have no regions list. Prices are always computed locally from the published rate card, ' +
-      '$0.20 per million requests plus $0.05 per GB. Returns JSON: days, mode ("actual" from billing usage, ' +
-      '"projected" from statistics), regions (each with region, requests, bandwidth_gb and cost_usd, rounded to cents) ' +
-      'and total_usd. When the billing call fails, its error text follows the JSON. Read-only. Fails: no ' +
-      'CLOUDCDN_ACCOUNT_KEY, a JSON-RPC error; days outside 1..30, exit code 64.',
+      'cloudcdn_insights_summary. Asks GET /api/billing/usage for per-region requests and bytes first; cloudcdn.pro ' +
+      'has no such endpoint today and answers 404, so the usage normally comes from the account totals of ' +
+      'GET /api/core/statistics (Summary.TotalRequests and Summary.TotalBandwidth) as a single region named ' +
+      '"global", with no split by region; projected=true skips the billing call. With zone set, the statistics narrow ' +
+      'only the request count to that zone, and bandwidth stays account-wide. Prices are always computed locally from ' +
+      'the published rate card, $0.20 per million requests plus $0.05 per GB. Returns JSON: days, mode ("actual" ' +
+      'from billing usage, "projected" from statistics), regions (each with region, requests, bandwidth_gb and ' +
+      'cost_usd, rounded to cents) and total_usd. When the billing call is not answered with 2xx, a line naming its ' +
+      'HTTP status follows the JSON. Read-only. Fails: no CLOUDCDN_ACCOUNT_KEY, a JSON-RPC error; days outside ' +
+      '1..30, exit code 64; statistics without those totals, exit code 69, instead of reporting zero usage.',
     annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
     schema: { type: 'object', properties: {
       days: { type: 'number', description: 'Look-back window in days, 1 to 30. Default 7.' },
       zone: { type: 'string', description: 'Zone to restrict usage to, usually a project from cloudcdn_assets, e.g. ' +
-        '"acme"; passed to the usage endpoint as is. Omit for every zone.' },
+        '"acme"; passed to both endpoints as is (the statistics narrow only requests). Omit for every zone.' },
       projected: { type: 'boolean', description: 'true to skip /api/billing/usage and project from ' +
         '/api/core/statistics. Default false.' },
     } } },
   { name: 'cloudcdn_carbon', title: 'Estimate energy and CO2e',
     desc: 'Estimate the energy (kWh) and emissions (grams CO2e) of CloudCDN traffic over the last N days, per region ' +
       'and in total, for sustainability reporting or as a carbon-aware deploy gate. For money use cloudcdn_cost, which ' +
-      'reads the same usage. Reads per-region requests and bytes from GET /api/billing/usage, or from ' +
-      'GET /api/core/statistics when that fails. Energy is computed locally at 0.0000001 kWh per request plus 0.0002 ' +
+      'reads the same usage: GET /api/billing/usage when the API has it (cloudcdn.pro answers 404 today), otherwise ' +
+      'the account totals of GET /api/core/statistics as a single region named "global", with no split by region. ' +
+      'Energy is computed locally at 0.0000001 kWh per request plus 0.0002 ' +
       'kWh per GB; grid intensity is a built-in average per region (400 g/kWh for a region it does not know), or the ' +
       'live value from api.electricitymap.org when the API tags a region with an electricity_maps_zone. Returns JSON: ' +
       'days; regions, each with region, requests, bandwidth_gb, compute_kwh, transfer_kwh, total_kwh, ' +
       'intensity_g_per_kwh, intensity_source ("static" or "electricity_maps") and co2e_g; and totals (total_kwh, ' +
       'total_co2e_g). With intensity-below set it also returns threshold and cleanest (the lowest regional ' +
       'intensity), and unless cleanest is below threshold the call fails with exit code 69, still carrying the report. ' +
-      'Read-only. Fails: no CLOUDCDN_ACCOUNT_KEY, a JSON-RPC error; days outside 1..30, exit code 64.',
+      'Read-only. Fails: no CLOUDCDN_ACCOUNT_KEY, a JSON-RPC error; days outside 1..30, exit code 64; statistics ' +
+      'without request and bandwidth totals, exit code 69, instead of reporting zero usage.',
     annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
     schema: { type: 'object', properties: {
       days: { type: 'number', description: 'Look-back window in days, 1 to 30. Default 7.' },
       region: { type: 'string', description: 'One region, as named in the region field of an earlier cloudcdn_carbon ' +
-        'or cloudcdn_cost result, e.g. "eu-north"; passed to the usage endpoint as is.' },
+        'or cloudcdn_cost result, e.g. "eu-north"; passed to the billing endpoint as is. The statistics fallback ' +
+        'ignores it and still reports "global".' },
       'intensity-below': { type: 'number', description: 'Deploy-gate threshold in g CO2e/kWh, e.g. 250: the call ' +
         'succeeds only if some region\'s intensity is below it. Omit to report without gating.' },
     } } },
@@ -4472,7 +4493,7 @@ const COMMAND_META = Object.freeze({
   stats:      { exits: [EX.OK, EX.UNAVAILABLE, EX.TEMPFAIL, EX.NOPERM, EX.CONFIG],                              since: '0.0.1', summary: 'Numeric snapshot — requests, bandwidth, cache ratio.' },
   analytics:  { exits: [EX.OK, EX.USAGE, EX.UNAVAILABLE, EX.TEMPFAIL, EX.NOPERM, EX.CONFIG],                    since: '0.0.5', summary: 'Raw analytics filter query.' },
   audit:      { exits: [EX.OK, EX.UNAVAILABLE, EX.TEMPFAIL, EX.NOPERM, EX.CONFIG],                              since: '0.0.5', summary: 'Audit-trail query (immutable activity log).' },
-  cost:       { exits: [EX.OK, EX.UNAVAILABLE, EX.TEMPFAIL, EX.NOPERM, EX.CONFIG], mcp_tool: 'cloudcdn_cost',     since: '0.0.20', summary: 'Spend breakdown by region; projects from usage when billing API is offline.' },
+  cost:       { exits: [EX.OK, EX.UNAVAILABLE, EX.TEMPFAIL, EX.NOPERM, EX.CONFIG], mcp_tool: 'cloudcdn_cost',     since: '0.0.20', summary: 'Spend breakdown by region; projects from the statistics totals when the API has no billing usage.' },
   carbon:     { exits: [EX.OK, EX.UNAVAILABLE, EX.TEMPFAIL, EX.NOPERM, EX.CONFIG], mcp_tool: 'cloudcdn_carbon',   since: '0.0.20', summary: 'Energy + CO2e attribution; --intensity-below for carbon-aware deploy gating.' },
   zones:      { exits: [EX.OK, EX.USAGE, EX.UNAVAILABLE, EX.TEMPFAIL, EX.NOPERM, EX.CONFIG],                    since: '0.0.4', summary: 'Tenant zones and custom-domain attachment.' },
   rules:      { exits: [EX.OK, EX.USAGE, EX.DATAERR, EX.UNAVAILABLE, EX.TEMPFAIL, EX.NOPERM, EX.CONFIG],         since: '0.0.4', summary: '_headers / _redirects as code with LCS diff and local validate.' },

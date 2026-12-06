@@ -95,7 +95,7 @@ test('CI: GITHUB_ACTIONS auto-enables --json (compact, single line)', async () =
 });
 
 test('CI: GITHUB_ACTIONS auto-enables --quiet (info: suppressed)', async () => {
-  await withServer(jsonServer({ Page: 1, TotalPages: 1, Data: [{ Path: '/x.svg', Format: 'svg', Size: 1, ContentType: 'image/svg+xml' }] }),
+  await withServer(jsonServer({ Pagination: { Page: 1, TotalPages: 1 }, Data: [{ path: '/x.svg', format: 'svg', size: 1 }] }),
     async (base) => {
       const r = await runClean(['assets'], { CLOUDCDN_URL: base, GITHUB_ACTIONS: 'true' });
       assert.equal(r.status, 0);
@@ -139,7 +139,7 @@ test('CI: STRATOS_CI=0 opts out even when GITHUB_ACTIONS is set', async () => {
 });
 
 test('CI: STRATOS_CI=1 forces generic CI mode without a known host', async () => {
-  await withServer(jsonServer({ Page: 1, TotalPages: 1, Data: [{ Path: '/x.svg', Format: 'svg', Size: 1, ContentType: 'i/s' }] }),
+  await withServer(jsonServer({ Pagination: { Page: 1, TotalPages: 1 }, Data: [{ path: '/x.svg', format: 'svg', size: 1 }] }),
     async (base) => {
       const r = await runClean(['assets'], { CLOUDCDN_URL: base, STRATOS_CI: '1' });
       assert.equal(r.status, 0);
@@ -148,7 +148,7 @@ test('CI: STRATOS_CI=1 forces generic CI mode without a known host', async () =>
 });
 
 test('CI: --no-json overrides the CI auto-default', async () => {
-  await withServer(jsonServer({ Page: 1, TotalPages: 1, Data: [{ Path: '/x.svg', Format: 'svg', Size: 1, ContentType: 'i/s' }] }),
+  await withServer(jsonServer({ Pagination: { Page: 1, TotalPages: 1 }, Data: [{ path: '/x.svg', format: 'svg', size: 1 }] }),
     async (base) => {
       const r = await runClean(['assets', '--no-json'],
         { CLOUDCDN_URL: base, CI: 'true', STRATOS_FORCE_TTY: '1' });
@@ -159,7 +159,7 @@ test('CI: --no-json overrides the CI auto-default', async () => {
 });
 
 test('CI: --no-quiet overrides the CI auto-default', async () => {
-  await withServer(jsonServer({ Page: 1, TotalPages: 1, Data: [{ Path: '/x.svg', Format: 'svg', Size: 1, ContentType: 'i/s' }] }),
+  await withServer(jsonServer({ Pagination: { Page: 1, TotalPages: 1 }, Data: [{ path: '/x.svg', format: 'svg', size: 1 }] }),
     async (base) => {
       const r = await runClean(['assets', '--no-quiet'],
         { CLOUDCDN_URL: base, CI: 'true' });

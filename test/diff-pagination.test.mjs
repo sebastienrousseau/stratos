@@ -90,16 +90,15 @@ test('assets --all: walks pages until TotalPages reached', async () => {
     pageHits++;
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({
-      Page: page,
-      TotalPages: 3,
-      Data: [{ Path: `/p${page}-a.svg`, Format: 'svg', Size: 1, ContentType: 'image/svg+xml' }],
+      Pagination: { Page: page, TotalPages: 3 },
+      Data: [{ path: `/p${page}-a.svg`, format: 'svg', size: 1 }],
     }));
   }, async (base) => {
     const r = await runAsync(['assets', '--all', '--json'], { CLOUDCDN_URL: base });
     assert.equal(r.status, 0, `stderr: ${r.stderr}`);
     const rows = JSON.parse(r.stdout);
     assert.equal(rows.length, 3);
-    assert.deepEqual(rows.map((r) => r.Path),
+    assert.deepEqual(rows.map((r) => r.path),
       ['/p1-a.svg', '/p2-a.svg', '/p3-a.svg']);
     assert.equal(pageHits, 3);
   });
@@ -112,7 +111,7 @@ test('assets --all: stops on empty page even without TotalPages', async () => {
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({
       Page: page,
-      Data: page <= 2 ? [{ Path: `/x${page}.svg`, Format: 'svg', Size: 1, ContentType: 'i/s' }] : [],
+      Data: page <= 2 ? [{ path: `/x${page}.svg`, format: 'svg', size: 1 }] : [],
     }));
   }, async (base) => {
     const r = await runAsync(['assets', '--all', '--json'], { CLOUDCDN_URL: base });
@@ -126,7 +125,7 @@ test('assets: single-page (no --all) hits one URL', async () => {
   await withServer((req, res) => {
     hits++;
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ Page: 1, TotalPages: 10, Data: [{ Path: '/x.svg', Format: 'svg', Size: 1, ContentType: 'i/s' }] }));
+    res.end(JSON.stringify({ Pagination: { Page: 1, TotalPages: 10 }, Data: [{ path: '/x.svg', format: 'svg', size: 1 }] }));
   }, async (base) => {
     const r = await runAsync(['assets', '--json'], { CLOUDCDN_URL: base });
     assert.equal(r.status, 0);

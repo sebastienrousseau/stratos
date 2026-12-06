@@ -38,7 +38,10 @@ const ROUTES = {
     TotalBandwidthBytes: 1024, CacheHitRate: '90.0%', UniqueCountries: 2,
     DateFetched: '2026-12-05T10:00:00.000Z',
   },
-  '/api/insights/top-assets': { assets: [{ path: '/acme/v1/hero.webp', requests: 10, bytes: 1024 }] },
+  '/api/insights/top-assets': {
+    Period: { Days: 7 }, Assets: [{ Path: '/acme/v1/hero.webp', Requests: 10 }],
+    DateFetched: '2026-12-05T10:00:00.000Z',
+  },
   '/api/ai/alt-text': {
     url: '/acme/v1/hero.webp', alt: 'A red kite', model: 'm', source: 'ai',
     degraded: false, dateGenerated: '2026-12-05T10:00:00.000Z',
@@ -52,8 +55,17 @@ const ROUTES = {
     results: [{ name: 'logo.svg', path: 'acme/v1/logo.svg', project: 'acme', category: 'logos', format: 'svg', size: 512, score: 0.9 }],
     query: 'logo', count: 1, mode: 'vector', degraded: false,
   },
-  '/api/logs': { logs: [{ timestamp: '2026-12-05T10:00:00.000Z', level: 'error', code: 'E', message: 'm' }] },
-  '/api/billing/usage': { regions: [{ name: 'eu-north', requests: 1000, bytes: 1024 ** 3 }] },
+  '/api/logs': {
+    Period: { Days: 1, Level: 'error' }, Count: 1, DateFetched: '2026-12-05T10:00:00.000Z',
+    Entries: [{ timestamp: '2026-12-05T10:00:00.000Z', level: 'error', code: 'E', message: 'm' }],
+  },
+  // No /api/billing/usage: cloudcdn.pro has none, so cost and carbon
+  // take their usage from the statistics totals.
+  '/api/core/statistics': {
+    Period: { Days: 7, Zone: 'all' },
+    Summary: { TotalRequests: 1000, TotalBandwidth: 1024 ** 3, TotalBandwidthHuman: '1.00 GB', CacheHitRate: 'N/A', UniqueCountries: 0 },
+    Daily: [], TopAssets: [], GeoDistribution: [],
+  },
 };
 
 /** Arguments for one valid call of each tool. */

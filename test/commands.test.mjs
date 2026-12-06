@@ -45,14 +45,14 @@ function runAsync(args, env = {}, opts = {}) {
 test('output: STRATOS_FORCE_TTY renders a table (assets)', async () => {
   await withServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ Page: 1, TotalPages: 1, Data: [
-      { Path: '/a.svg', Format: 'svg', Size: 100, ContentType: 'image/svg+xml' },
-      { Path: '/b.png', Format: 'png', Size: 200, ContentType: 'image/png' },
+    res.end(JSON.stringify({ Pagination: { Page: 1, TotalPages: 1 }, Data: [
+      { path: '/a.svg', format: 'svg', size: 100 },
+      { path: '/b.png', format: 'png', size: 200 },
     ] }));
   }, async (base) => {
     const r = await runAsync(['assets'], { CLOUDCDN_URL: base, STRATOS_FORCE_TTY: '1' });
     assert.equal(r.status, 0);
-    assert.match(r.stdout, /PATH\s+FORMAT\s+SIZE\s+TYPE/);
+    assert.match(r.stdout, /PATH\s+FORMAT\s+SIZE/);
     assert.match(r.stdout, /\/a\.svg/);
     assert.match(r.stdout, /\/b\.png/);
   });
@@ -61,7 +61,7 @@ test('output: STRATOS_FORCE_TTY renders a table (assets)', async () => {
 test('output: TTY mode renders empty-rows table cleanly', async () => {
   await withServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end('{"Page":1,"TotalPages":1,"Data":[]}');
+    res.end('{"Pagination":{"Page":1,"TotalPages":1},"Data":[]}');
   }, async (base) => {
     const r = await runAsync(['assets'], { CLOUDCDN_URL: base, STRATOS_FORCE_TTY: '1' });
     assert.equal(r.status, 0);
@@ -225,12 +225,12 @@ test('insights errors: passes days', async () => {
 });
 
 test('insights geo: renders rows', async () => {
-  await withServer(jsonServer({ countries: [{ country: 'FR', requests: 10, bytes: 100 }] }),
+  await withServer(jsonServer({ Countries: [{ CountryCode: 'FR', Requests: 10 }] }),
     async (base) => {
       const r = await runAsync(['insights', 'geo', '--json'], { CLOUDCDN_URL: base });
       assert.equal(r.status, 0);
       const rows = JSON.parse(r.stdout);
-      assert.equal(rows[0].country, 'FR');
+      assert.equal(rows[0].CountryCode, 'FR');
     });
 });
 
@@ -287,7 +287,7 @@ test('analytics unknown subcommand fails EX_USAGE', async () => {
 });
 
 test('audit: passes action + limit; renders table headers', async () => {
-  await withServer(jsonServer({ logs: [
+  await withServer(jsonServer({ Entries: [
     { timestamp: '2026-05-30', action: 'token.create', actor: 'admin', target: 'cdnsk_x' },
   ] }), async (base) => {
     const r = await runAsync(['audit', '--days', '5', '--action', 'token.create', '--limit', '10', '--json'],
@@ -472,7 +472,7 @@ test('rules: unknown subcommand fails EX_USAGE', async () => {
 // ─────────────────────────────────────────────────────────────────────────────
 
 test('tokens list: renders rows', async () => {
-  await withServer(jsonServer({ tokens: [
+  await withServer(jsonServer({ Tokens: [
     { id: 't1', name: 'ci', scopes: ['purge:write'], createdAt: '2026-05-01', expiresAt: '2026-06-01' },
   ] }), async (base) => {
     const r = await runAsync(['tokens', 'list', '--json'],
@@ -541,7 +541,7 @@ test('tokens unknown subcommand fails EX_USAGE', async () => {
 // ─────────────────────────────────────────────────────────────────────────────
 
 test('webhooks list: renders rows', async () => {
-  await withServer(jsonServer({ webhooks: [
+  await withServer(jsonServer({ Webhooks: [
     { id: 'w1', url: 'https://hook.example/x', events: ['purge'], createdAt: '2026-05-01' },
   ] }), async (base) => {
     const r = await runAsync(['webhooks', 'list', '--json'],
@@ -774,9 +774,9 @@ test('storage unknown subcommand fails EX_USAGE', async () => {
 
 test('logs query: passes days + level + limit', async () => {
   let url;
-  await withServer((req, res) => { url = req.url; jsonServer({ logs: [
+  await withServer((req, res) => { url = req.url; jsonServer({ Entries: [
     { timestamp: '2026-05-30', level: 'error', message: 'oops' },
-  ] })(req, res); },
+  ], Count: 1 })(req, res); },
     async (base) => {
       const r = await runAsync(['logs', 'query', '--days', '3', '--level', 'error', '--limit', '50', '--json'],
         { CLOUDCDN_URL: base, CLOUDCDN_ACCOUNT_KEY: 'k' });
@@ -1198,19 +1198,19 @@ test('mcp: notifications/initialized is a no-op', async () => {
 // ─────────────────────────────────────────────────────────────────────────────
 
 test('global: --json forces JSON even on TTY', async () => {
-  await withServer(jsonServer({ Page: 1, Data: [{ Path: '/x.svg', Format: 'svg', Size: 1, ContentType: 'i/s' }] }),
+  await withServer(jsonServer({ Pagination: { Page: 1 }, Data: [{ path: '/x.svg', format: 'svg', size: 1 }] }),
     async (base) => {
       const r = await runAsync(['assets', '--json'],
         { CLOUDCDN_URL: base, STRATOS_FORCE_TTY: '1' });
       assert.equal(r.status, 0);
       // Should be JSON, not a table
       const rows = JSON.parse(r.stdout);
-      assert.equal(rows[0].Path, '/x.svg');
+      assert.equal(rows[0].path, '/x.svg');
     });
 });
 
 test('global: --quiet suppresses info logs', async () => {
-  await withServer(jsonServer({ Page: 1, TotalPages: 1, Data: [{ Path: '/x.svg', Format: 'svg', Size: 1, ContentType: 'i/s' }] }),
+  await withServer(jsonServer({ Pagination: { Page: 1, TotalPages: 1 }, Data: [{ path: '/x.svg', format: 'svg', size: 1 }] }),
     async (base) => {
       const r = await runAsync(['assets', '-q'], { CLOUDCDN_URL: base });
       assert.equal(r.status, 0);

@@ -64,14 +64,13 @@ const json = (body) => (req, res) => {
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Fallback-chain primary-key arms — these are the `body.X` short-circuit
-// branches in `rows = body.X || body.Data || (Array.isArray(body) ? body : [])`
-// that v008-mock-api covers the *fallback* arm of but not the primary.
+// List envelopes — each list command reads its rows from the key the
+// cloudcdn.pro handler sends (listOf(body, 'Tokens'), ...).
 // ─────────────────────────────────────────────────────────────────────────────
 
-test('tokens list: body.tokens primary key short-circuit (L2420)', async () => {
+test('tokens list: Tokens envelope (L2420)', async () => {
   const { srv, base } = await startServer(
-    json({ tokens: [{ id: 'tk1', name: 'a', scopes: ['read'] }] }));
+    json({ Tokens: [{ id: 'tk1', name: 'a', scopes: ['read'] }] }));
   try {
     const r = await run(['tokens', 'list', '--output', 'json'],
       { ...COMMON_AUTH, CLOUDCDN_URL: base });
@@ -80,9 +79,9 @@ test('tokens list: body.tokens primary key short-circuit (L2420)', async () => {
   } finally { srv.close(); }
 });
 
-test('webhooks list: body.webhooks primary key short-circuit (L2481)', async () => {
+test('webhooks list: Webhooks envelope (L2481)', async () => {
   const { srv, base } = await startServer(
-    json({ webhooks: [{ id: 'wh1', url: 'https://x', events: ['purge'] }] }));
+    json({ Webhooks: [{ id: 'wh1', url: 'https://x', events: ['purge'] }] }));
   try {
     const r = await run(['webhooks', 'list', '--output', 'json'],
       { ...COMMON_AUTH, CLOUDCDN_URL: base });
@@ -102,9 +101,9 @@ test('zones list: body.zones primary key short-circuit (L2228)', async () => {
   } finally { srv.close(); }
 });
 
-test('audit: body.logs primary key short-circuit (L2202)', async () => {
+test('audit: Entries envelope (L2202)', async () => {
   const { srv, base } = await startServer(
-    json({ logs: [{ timestamp: 't', action: 'a', actor: 'u', target: 'x' }] }));
+    json({ Entries: [{ timestamp: 't', action: 'a', actor: 'u', target: 'x' }] }));
   try {
     const r = await run(['audit', '--output', 'json'],
       { ...COMMON_AUTH, CLOUDCDN_URL: base });
@@ -114,7 +113,7 @@ test('audit: body.logs primary key short-circuit (L2202)', async () => {
 });
 
 test('insights geo: non-array non-shape body → final empty fallback (L2146)', async () => {
-  // body is an object that lacks countries/Data and is not an array.
+  // body is an object without a Countries list.
   const { srv, base } = await startServer(json({ meta: 'no rows' }));
   try {
     const r = await run(['insights', 'geo', '--output', 'json'],
@@ -177,9 +176,9 @@ test('assets list --all + verbose: emits page log (L2037)', async () => {
     calls++;
     res.writeHead(200, { 'Content-Type': 'application/json' });
     if (calls === 1) {
-      res.end(JSON.stringify({ Data: [{ Path: 'a' }], TotalPages: 2, Page: 1 }));
+      res.end(JSON.stringify({ Data: [{ path: 'a' }], Pagination: { TotalPages: 2, Page: 1 } }));
     } else {
-      res.end(JSON.stringify({ Data: [{ Path: 'b' }], TotalPages: 2, Page: 2 }));
+      res.end(JSON.stringify({ Data: [{ path: 'b' }], Pagination: { TotalPages: 2, Page: 2 } }));
     }
   });
   try {
@@ -313,7 +312,7 @@ test('bench: failure status hits red ERR arm (L1775)', async () => {
 // ─────────────────────────────────────────────────────────────────────────────
 
 test('insights geo --output csv: empty body emits empty CSV (L933)', async () => {
-  const { srv, base } = await startServer(json({ countries: [] }));
+  const { srv, base } = await startServer(json({ Countries: [] }));
   try {
     const r = await run(['insights', 'geo', '--output', 'csv'],
       { ...COMMON_AUTH, CLOUDCDN_URL: base });
@@ -429,32 +428,8 @@ test('passkey: bare invocation defaults to "register" (L2909/L2985)', async () =
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Bare-array body fallback for the `body.X || body.Data || (Array.isArray(body) ? body : [])`
-// chains we haven't yet exercised — covers the `Array.isArray(body) ? body` true arm.
-//   L2146 (insights geo), L2202 (audit), L2228 (zones), L2420 (tokens)
+// zones list: /api/core/zones answers with a bare array.
 // ─────────────────────────────────────────────────────────────────────────────
-
-test('insights geo: bare-array body fallback (L2146)', async () => {
-  const { srv, base } = await startServer(
-    json([{ country: 'AU', requests: 1, bytes: 2 }]));
-  try {
-    const r = await run(['insights', 'geo', '--output', 'json'],
-      { ...COMMON_AUTH, CLOUDCDN_URL: base });
-    assert.equal(r.status, 0);
-    assert.match(r.stdout, /"AU"/);
-  } finally { srv.close(); }
-});
-
-test('audit: bare-array body fallback (L2202)', async () => {
-  const { srv, base } = await startServer(
-    json([{ timestamp: 't', action: 'a' }]));
-  try {
-    const r = await run(['audit', '--output', 'json'],
-      { ...COMMON_AUTH, CLOUDCDN_URL: base });
-    assert.equal(r.status, 0);
-    assert.match(r.stdout, /"action"/);
-  } finally { srv.close(); }
-});
 
 test('zones list: bare-array body fallback (L2228)', async () => {
   const { srv, base } = await startServer(
@@ -464,17 +439,6 @@ test('zones list: bare-array body fallback (L2228)', async () => {
       { ...COMMON_AUTH, CLOUDCDN_URL: base });
     assert.equal(r.status, 0);
     assert.match(r.stdout, /"z"/);
-  } finally { srv.close(); }
-});
-
-test('tokens list: bare-array body fallback (L2420)', async () => {
-  const { srv, base } = await startServer(
-    json([{ id: 'tk', name: 'n', scopes: [] }]));
-  try {
-    const r = await run(['tokens', 'list', '--output', 'json'],
-      { ...COMMON_AUTH, CLOUDCDN_URL: base });
-    assert.equal(r.status, 0);
-    assert.match(r.stdout, /"tk"/);
   } finally { srv.close(); }
 });
 
@@ -570,7 +534,7 @@ test('init: signed_secret only', async () => {
 // ─────────────────────────────────────────────────────────────────────────────
 
 test('assets list --all: empty Data array breaks loop (L2038)', async () => {
-  const { srv, base } = await startServer(json({ Data: [], TotalPages: 1, Page: 1 }));
+  const { srv, base } = await startServer(json({ Data: [], Pagination: { TotalPages: 1, Page: 1 } }));
   try {
     const r = await run(['assets', 'list', '--all', '--output', 'json'],
       { ...COMMON_AUTH, CLOUDCDN_URL: base });

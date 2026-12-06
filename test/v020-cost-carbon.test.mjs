@@ -3,7 +3,9 @@
 // v0.0.20 — cost + carbon + rules validate tests.
 //
 // `stratos cost`   queries /api/billing/usage and falls back to
-//                  projecting from /api/core/statistics × rate card.
+//                  projecting the Summary totals of
+//                  /api/core/statistics × rate card (cloudcdn.pro
+//                  has no billing endpoint today).
 // `stratos carbon` queries the same usage endpoint and layers on top
 //                  energy coefficients × grid intensity (live via
 //                  Electricity Maps when reachable, static defaults
@@ -90,8 +92,10 @@ test('cost --projected: forces statistics-based projection', async () => {
   try {
     ({ srv, base } = await startServer((req, res) => {
       if (req.url.startsWith('/api/core/statistics')) {
+        // functions/api/core/statistics.js: totals under Summary, no regions.
         json({
-          regions: [{ name: 'global', requests: 10_000_000, bytes: 500 * 1024 ** 3 }],
+          Period: { Days: 30, Zone: 'all' },
+          Summary: { TotalRequests: 10_000_000, TotalBandwidth: 500 * 1024 ** 3 },
         })(req, res);
         return;
       }
@@ -307,18 +311,16 @@ test('rules validate: unknown file type → EX_USAGE', async () => {
 //     reduce-false arm.
 // ────────────────────────────────────────────────────────────────────
 
-test('cost --zone --projected: zone is forwarded; stats without .regions falls back to global synthesised entry', async () => {
+test('cost --zone --projected: zone is forwarded; zero totals price at zero', async () => {
   let srv, base;
   try {
     let lastQuery = '';
     ({ srv, base } = await startServer((req, res) => {
       if (req.url.startsWith('/api/core/statistics')) {
         lastQuery = req.url;
-        // Body without a `regions` array → exercises the
-        // Array.isArray(stats?.regions) false arm. Also: requests=0 and
-        // bytes=0 trigger the `r.requests || 0` / `r.bytes || 0` falsy
-        // arms in the .map.
-        json({ requests: 0, bytes: 0 })(req, res);
+        // Zero totals trigger the `r.requests || 0` / `r.bytes || 0`
+        // falsy arms in the .map.
+        json({ Summary: { TotalRequests: 0, TotalBandwidth: 0 } })(req, res);
         return;
       }
       res.writeHead(404).end();

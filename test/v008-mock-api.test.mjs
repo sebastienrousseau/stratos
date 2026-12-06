@@ -2,8 +2,7 @@
 //
 // v0.0.8 — branch-coverage tests that drive every command's "remote
 // returned 4xx" arm against a local mock HTTP server, plus a handful of
-// success-path response-shape variants that exercise the three-way
-// fallback chains (`body.tokens || body.Data || (Array.isArray(body) ? body : [])`).
+// success-path responses in the shapes the cloudcdn.pro handlers send.
 //
 // Style follows test/branches.test.mjs.
 
@@ -125,69 +124,19 @@ test('storage sync --dry-run with non-existent local dir exits non-zero', async 
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Happy-path response-shape fallback chains — `body.X || body.Data || array`.
+// Happy-path response shapes, as the cloudcdn.pro handlers send them.
 // Each test should exit 0 and produce a parseable JSON array under --json.
 // ─────────────────────────────────────────────────────────────────────────────
 
-test('tokens list: {Data: [...]} fallback (body.Data path)', async () => {
-  const { srv, base } = await startServer(json({ Data: [
-    { id: 't1', name: 'ci', scopes: ['p'], createdAt: '2026', expiresAt: '2026' },
-  ] }));
-  try {
-    const r = await run(['tokens', 'list', '--json'],
-      { CLOUDCDN_URL: base, ...COMMON_AUTH });
-    assert.equal(r.status, 0);
-    const rows = JSON.parse(r.stdout);
-    assert.equal(rows[0].id, 't1');
-  } finally { srv.close(); }
-});
-
-test('webhooks list: bare array fallback', async () => {
-  const { srv, base } = await startServer(json([
-    { id: 'w1', url: 'https://x', events: ['p'], createdAt: '2026' },
-  ]));
-  try {
-    const r = await run(['webhooks', 'list', '--json'],
-      { CLOUDCDN_URL: base, ...COMMON_AUTH });
-    assert.equal(r.status, 0);
-    const rows = JSON.parse(r.stdout);
-    assert.equal(rows[0].id, 'w1');
-  } finally { srv.close(); }
-});
-
-test('insights geo: {countries: [...]} (primary key)', async () => {
+test('insights geo: {Countries: [...]}', async () => {
   const { srv, base } = await startServer(json({
-    countries: [{ country: 'GB', requests: 1, bytes: 100 }],
+    Countries: [{ CountryCode: 'GB', Requests: 1 }],
   }));
   try {
     const r = await run(['insights', 'geo', '--json'], { CLOUDCDN_URL: base });
     assert.equal(r.status, 0);
     const rows = JSON.parse(r.stdout);
-    assert.equal(rows[0].country, 'GB');
-  } finally { srv.close(); }
-});
-
-test('insights geo: {Data: [...]} (secondary key)', async () => {
-  const { srv, base } = await startServer(json({
-    Data: [{ country: 'FR', requests: 2, bytes: 200 }],
-  }));
-  try {
-    const r = await run(['insights', 'geo', '--json'], { CLOUDCDN_URL: base });
-    assert.equal(r.status, 0);
-    const rows = JSON.parse(r.stdout);
-    assert.equal(rows[0].country, 'FR');
-  } finally { srv.close(); }
-});
-
-test('insights geo: bare array fallback', async () => {
-  const { srv, base } = await startServer(json([
-    { country: 'DE', requests: 3, bytes: 300 },
-  ]));
-  try {
-    const r = await run(['insights', 'geo', '--json'], { CLOUDCDN_URL: base });
-    assert.equal(r.status, 0);
-    const rows = JSON.parse(r.stdout);
-    assert.equal(rows[0].country, 'DE');
+    assert.equal(rows[0].CountryCode, 'GB');
   } finally { srv.close(); }
 });
 
@@ -215,9 +164,8 @@ test('assets list --all: paginates through multiple pages', async () => {
     const page = Number(params.get('page') || 1);
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({
-      Page: page,
-      TotalPages: 3,
-      Data: [{ Path: `/p${page}.svg`, Format: 'svg', Size: page, ContentType: 'image/svg+xml' }],
+      Pagination: { Page: page, TotalPages: 3 },
+      Data: [{ path: `/p${page}.svg`, format: 'svg', size: page }],
     }));
   });
   try {

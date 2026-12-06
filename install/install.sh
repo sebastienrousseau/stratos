@@ -28,7 +28,7 @@ SOURCE="${CLOUDCDN_URL:-https://github.com/sebastienrousseau/stratos/releases/do
 # Expected SHA-256 of stratos.mjs as delivered. Matches the source file
 # in git verbatim — `curl -o` (used below) writes the response body
 # byte-for-byte. Bumped on each release.
-EXPECTED_SHA="9e76e5b4bd1f4be1490cc662d16cd79c5452d7377c120fe369ba9eda46844301"
+EXPECTED_SHA="998eca79199b00fc94647164fee1fb3618f8d4c610040c19912e54cfcd36401a"
 
 # --- Styling ---
 if [ -t 1 ]; then

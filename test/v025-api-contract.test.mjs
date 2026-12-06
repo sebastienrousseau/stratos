@@ -1,7 +1,13 @@
 // SPDX-License-Identifier: MIT
 //
-// stratos against what the cloudcdn.pro API really checks and sends
-// (sebastienrousseau/cloudcdn.pro functions/api, origin/main 569aa6d).
+// stratos against the response shapes the cloudcdn.pro API really sends.
+//
+// Every mock body below is copied from the handler that serves it in
+// sebastienrousseau/cloudcdn.pro (functions/api, origin/main 569aa6d).
+// Earlier fixtures invented shapes (`assets`, `logs`, top-level
+// `TotalPages`, a `regions` list on /api/core/statistics) that the API
+// never sends, so the commands passed their tests and returned nothing
+// in production.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -110,3 +116,166 @@ test('signed: the MCP tool output verifies too', async () => {
   assert.ok(!result.isError, result.content[0].text);
   assert.equal(apiVerify('s', result.content[0].text.trim(), 1_900_000_000), 'verified');
 });
+
+// ─── 2. insights top ─────────────────────────────────────────────────
+
+// functions/api/insights/top-assets.js
+const TOP_ASSETS = {
+  Period: { Days: 7 },
+  Assets: [{ Path: '/acme/v1/hero.webp', Requests: 5400 }, { Path: '/acme/v1/logo.svg', Requests: 3200 }],
+  DateFetched: '2026-12-05T10:00:00.000Z',
+};
+
+test('insights top: returns the Assets the API sends', async () => {
+  await withServer({ '/api/insights/top-assets': TOP_ASSETS }, async (base) => {
+    const r = await run(['insights', 'top', '--json'], { ...AUTH, CLOUDCDN_URL: base });
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(JSON.parse(r.stdout), TOP_ASSETS.Assets);
+    const m = await mcpCall(base, 'cloudcdn_insights_top', { days: 7 });
+    assert.deepEqual(JSON.parse(m.content[0].text), TOP_ASSETS.Assets);
+  });
+});
+
+// ─── 3. logs query ───────────────────────────────────────────────────
+
+// functions/api/logs.js queryLogs
+const LOGS = {
+  Period: { Days: 1, Level: 'error' },
+  Entries: [{ timestamp: '2026-12-05T10:00:00.000Z', level: 'error', code: 'E_ORIGIN', message: 'origin timeout' }],
+  Count: 1,
+  DateFetched: '2026-12-05T10:00:01.000Z',
+};
+
+test('logs query: returns the Entries the API sends', async () => {
+  await withServer({ '/api/logs': LOGS }, async (base) => {
+    const r = await run(['logs', 'query', '--level', 'error', '--json'], { ...AUTH, CLOUDCDN_URL: base });
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(JSON.parse(r.stdout), LOGS.Entries);
+    const m = await mcpCall(base, 'cloudcdn_logs_query', { level: 'error' });
+    assert.deepEqual(JSON.parse(m.content[0].text), LOGS.Entries);
+  });
+});
+
+// ─── 4. cost and carbon ──────────────────────────────────────────────
+
+// functions/api/core/statistics.js; there is no /api/billing/usage.
+const STATISTICS = {
+  Period: { Days: 7, Zone: 'all' },
+  Summary: {
+    TotalRequests: 10_000_000, TotalBandwidth: 500 * 1024 ** 3, TotalBandwidthHuman: '500.00 GB',
+    CacheHitRate: '93.4%', UniqueCountries: 12,
+  },
+  Daily: [], TopAssets: [], GeoDistribution: [],
+};
+
+test('cost: without a billing endpoint, projects from the statistics totals', async () => {
+  await withServer({ '/api/core/statistics': STATISTICS }, async (base, seen) => {
+    const r = await run(['cost', '--days', '7', '--output', 'json'], { ...AUTH, CLOUDCDN_URL: base });
+    assert.equal(r.status, 0, r.stderr);
+    const body = JSON.parse(r.stdout);
+    assert.equal(body.mode, 'projected');
+    assert.deepEqual(body.regions, [{ region: 'global', requests: 10_000_000, bandwidth_gb: 500, cost_usd: 27 }]);
+    assert.equal(body.total_usd, 27);
+    assert.match(r.stderr, /billing usage unavailable \(HTTP 404\)/);
+    assert.ok(seen.some((u) => u.startsWith('/api/billing/usage')));
+    const m = await mcpCall(base, 'cloudcdn_cost', { days: 7 });
+    assert.ok(!m.isError, m.content[0].text);
+    assert.equal(JSON.parse(m.content[0].text.split('\n')[0]).regions[0].requests, 10_000_000);
+  });
+});
+
+test('carbon: without a billing endpoint, uses the statistics totals', async () => {
+  await withServer({ '/api/core/statistics': STATISTICS }, async (base) => {
+    const r = await run(['carbon', '--days', '7', '--no-live-intensity', '--output', 'json'], { ...AUTH, CLOUDCDN_URL: base });
+    assert.equal(r.status, 0, r.stderr);
+    const body = JSON.parse(r.stdout);
+    assert.equal(body.regions.length, 1);
+    assert.equal(body.regions[0].region, 'global');
+    assert.equal(body.regions[0].requests, 10_000_000);
+    // 10M × 1e-7 + 500 GB × 2e-4 = 1.1 kWh × 400 g/kWh = 440 g
+    assert.equal(body.totals.total_co2e_g, 440);
+    const m = await mcpCall(base, 'cloudcdn_carbon', { days: 7 });
+    assert.ok(!m.isError, m.content[0].text);
+    assert.equal(JSON.parse(m.content[0].text.split('\n')[0]).regions[0].requests, 10_000_000);
+  });
+});
+
+test('cost and carbon: statistics without totals fail instead of reporting zero', async () => {
+  await withServer({ '/api/core/statistics': { Period: { Days: 7 } } }, async (base) => {
+    for (const cmd of [['cost', '--projected'], ['carbon', '--no-live-intensity']]) {
+      const r = await run([...cmd, '--days', '7', '--json'], { ...AUTH, CLOUDCDN_URL: base });
+      assert.equal(r.status, 69, `${cmd[0]}: ${r.stdout}`);
+      assert.equal(r.stdout, '');
+      assert.match(r.stderr, /usage unavailable/);
+    }
+  });
+});
+
+// ─── 5. assets pagination ────────────────────────────────────────────
+
+/**
+ * functions/api/assets.js: Data plus a nested Pagination object, three
+ * one-item pages; a page past the last is empty, as the API's slice is.
+ */
+const assetsPage = (url) => {
+  const page = Number(url.searchParams.get('page') || '1');
+  const Data = page <= 3
+    ? [{ name: `f${page}.svg`, path: `acme/f${page}.svg`, project: 'acme', category: 'logos', format: 'svg', size: page }]
+    : [];
+  return {
+    Pagination: { Page: page, PerPage: 1, TotalItems: 3, TotalPages: 3 },
+    Filters: { Project: null, Category: null, Format: null, Query: null },
+    DateFetched: '2026-12-05T10:00:00.000Z',
+    Data,
+  };
+};
+
+test('assets --all: follows Pagination.TotalPages', async () => {
+  await withServer({ '/api/assets': assetsPage }, async (base, seen) => {
+    const r = await run(['assets', '--all', '--json'], { ...AUTH, CLOUDCDN_URL: base });
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(JSON.parse(r.stdout).map((a) => a.path), ['acme/f1.svg', 'acme/f2.svg', 'acme/f3.svg']);
+    assert.equal(seen.length, 3);
+    assert.match(r.stderr, /3 asset\(s\) across 3 page\(s\)/);
+  });
+});
+
+test('assets: prints the page N of M hint from Pagination', async () => {
+  await withServer({ '/api/assets': assetsPage }, async (base) => {
+    const r = await run(['assets', '--page', '2', '--json'], { ...AUTH, CLOUDCDN_URL: base });
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stderr, /page 2 of 3/);
+  });
+});
+
+// ─── 6. Other list envelopes ─────────────────────────────────────────
+
+// Each list's key and row shape as its handler sends it.
+const LISTS = [
+  // functions/api/insights/geography.js
+  { args: ['insights', 'geo'], path: '/api/insights/geography',
+    body: { Period: { Days: 7 }, Countries: [{ CountryCode: 'GB', Requests: 12 }], DateFetched: '2026-12-05T10:00:00.000Z' },
+    key: 'Countries' },
+  // functions/api/core/audit-logs.js
+  { args: ['audit'], path: '/api/core/audit-logs',
+    body: { Period: { Days: 7, Action: null, Limit: 500 }, Entries: [{ timestamp: '2026-12-05T10:00:00.000Z', action: 'purge' }], Count: 1 },
+    key: 'Entries' },
+  // functions/api/tokens.js
+  { args: ['tokens', 'list'], path: '/api/tokens',
+    body: { Tokens: [{ id: 't1', name: 'ci', prefix: 'cdn_', scopes: ['assets:read'], createdAt: '2026', expiresAt: null, lastUsedAt: null }], Count: 1 },
+    key: 'Tokens' },
+  // functions/api/webhooks.js
+  { args: ['webhooks', 'list'], path: '/api/webhooks',
+    body: { Webhooks: [{ id: 'w1', url: 'https://example.com/hook', events: ['purge'], createdAt: '2026' }], Count: 1 },
+    key: 'Webhooks' },
+];
+
+for (const { args, path, body, key } of LISTS) {
+  test(`${args.join(' ')}: returns the ${key} the API sends`, async () => {
+    await withServer({ [path]: body }, async (base) => {
+      const r = await run([...args, '--json'], { ...AUTH, CLOUDCDN_URL: base });
+      assert.equal(r.status, 0, r.stderr);
+      assert.deepEqual(JSON.parse(r.stdout), body[key]);
+    });
+  });
+}

@@ -45,6 +45,28 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   test checks its URLs with the API's verification steps. *Breaking
   for anyone who built a verifier for the length-prefixed form;* the
   CloudCDN API never accepted it.
+- **List commands read the lists the API sends.** `insights top`,
+  `insights geo`, `logs query`, `audit`, `tokens list` and
+  `webhooks list` (and the `cloudcdn_insights_top` and
+  `cloudcdn_logs_query` MCP tools) looked for `assets`, `countries`,
+  `logs`, `tokens` and `webhooks` keys, but the API answers with
+  `Assets`, `Countries`, `Entries`, `Tokens` and `Webhooks`, so each
+  returned an empty list. Table columns now use the API's field names
+  (`Path`/`Requests`, `CountryCode`/`Requests`; the API reports no
+  bytes per file or country).
+- **`assets` reads the nested `Pagination` object.** The API puts
+  `Page` and `TotalPages` under `Pagination`; stratos read them at the
+  top level, so `--all` fetched one empty page past the end and the
+  "page N of M" hint never printed. The table columns are now
+  `path`, `format` and `size`, the fields the API sends.
+- **`cost` and `carbon` work without a billing endpoint.** cloudcdn.pro
+  has no `/api/billing/usage`. The CLI exited 69 on its 404 before
+  the fallback ran, and the fallback read `regions`, `requests` and
+  `bytes` that `/api/core/statistics` does not send, so the MCP tools
+  reported zero usage. Both now project from the statistics'
+  `Summary.TotalRequests` and `Summary.TotalBandwidth` as one region,
+  `global`, and exit 69 with "usage unavailable" when those totals are
+  missing instead of reporting zero.
 - **Homebrew smoke test in the release workflow.** Homebrew now refuses
   to load a formula from a third-party tap until the tap is trusted, so
   the 0.0.24 `smoke-verify (homebrew)` job failed before it could read

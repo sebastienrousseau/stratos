@@ -66,7 +66,7 @@ test('--output yaml: emits valid-shape YAML for object body (health)', async () 
 });
 
 test('--output yaml: arrays render as block sequences', async () => {
-  await withServer(jsonServer({ Page: 1, TotalPages: 1, Data: [
+  await withServer(jsonServer({ Pagination: { Page: 1, TotalPages: 1 }, Data: [
     { Path: '/a.svg', Size: 100, Format: 'svg' },
     { Path: '/b.png', Size: 200, Format: 'png' },
   ] }), async (base) => {
@@ -89,7 +89,7 @@ test('--output yaml: special characters get double-quoted', async () => {
 });
 
 test('--output csv: emits header row + escaped values', async () => {
-  await withServer(jsonServer({ Page: 1, TotalPages: 1, Data: [
+  await withServer(jsonServer({ Pagination: { Page: 1, TotalPages: 1 }, Data: [
     { Path: '/a.svg', Size: 100, ContentType: 'image/svg+xml' },
     { Path: '/b,c.png', Size: 200, ContentType: 'image/png' },  // comma in value
     { Path: '/d"e.gif', Size: 300, ContentType: 'image/gif' },   // quote in value
@@ -103,8 +103,8 @@ test('--output csv: emits header row + escaped values', async () => {
 });
 
 test('--output table: forces table even on a pipe', async () => {
-  await withServer(jsonServer({ Page: 1, TotalPages: 1, Data: [
-    { Path: '/a.svg', Format: 'svg', Size: 1, ContentType: 'image/svg+xml' },
+  await withServer(jsonServer({ Pagination: { Page: 1, TotalPages: 1 }, Data: [
+    { path: '/a.svg', format: 'svg', size: 1 },
   ] }), async (base) => {
     const r = await runClean(['assets', '--output', 'table'], { CLOUDCDN_URL: base });
     assert.equal(r.status, 0);
