@@ -122,7 +122,7 @@ test('zones: no-arg falls to "list" default (covers undefined arm)', async () =>
 });
 
 test('tokens: no-arg falls to "list" default', async () => {
-  await withServer(jsonServer({ tokens: [] }), async (base) => {
+  await withServer(jsonServer({ Tokens: [] }), async (base) => {
     const r = await runClean(['tokens', '--json'], { CLOUDCDN_URL: base, CLOUDCDN_ACCOUNT_KEY: 'k' });
     assert.equal(r.status, 0);
     assert.equal(r.stdout.trim(), '[]');
@@ -130,7 +130,7 @@ test('tokens: no-arg falls to "list" default', async () => {
 });
 
 test('webhooks: no-arg falls to "list" default', async () => {
-  await withServer(jsonServer({ webhooks: [] }), async (base) => {
+  await withServer(jsonServer({ Webhooks: [] }), async (base) => {
     const r = await runClean(['webhooks', '--json'], { CLOUDCDN_URL: base, CLOUDCDN_ACCOUNT_KEY: 'k' });
     assert.equal(r.status, 0);
     assert.equal(r.stdout.trim(), '[]');
@@ -138,7 +138,7 @@ test('webhooks: no-arg falls to "list" default', async () => {
 });
 
 test('logs: no-arg falls to "query" default', async () => {
-  await withServer(jsonServer({ logs: [] }), async (base) => {
+  await withServer(jsonServer({ Entries: [] }), async (base) => {
     const r = await runClean(['logs', '--json'], { CLOUDCDN_URL: base, CLOUDCDN_ACCOUNT_KEY: 'k' });
     assert.equal(r.status, 0);
     assert.equal(r.stdout.trim(), '[]');
@@ -199,7 +199,7 @@ test('storage rm: alias "delete" works', async () => {
 // ─────────────────────────────────────────────────────────────────────────────
 
 test('insights: "geography" alias for "geo"', async () => {
-  await withServer(jsonServer({ countries: [] }), async (base) => {
+  await withServer(jsonServer({ Countries: [] }), async (base) => {
     const r = await runClean(['insights', 'geography', '--json'], { CLOUDCDN_URL: base });
     assert.equal(r.status, 0);
   });

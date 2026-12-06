@@ -259,7 +259,7 @@ test('jsonReq: 429 retries then succeeds', async () => {
 // ─────────────────────────────────────────────────────────────────────────────
 
 test('info(): --quiet suppresses the "info:" prefix path', async () => {
-  await withServer(jsonServer({ Page: 1, TotalPages: 1, Data: [{ Path: '/x.svg', Format: 'svg', Size: 1, ContentType: 'i/s' }] }),
+  await withServer(jsonServer({ Pagination: { Page: 1, TotalPages: 1 }, Data: [{ path: '/x.svg', format: 'svg', size: 1 }] }),
     async (base) => {
       const r = await runAsync(['assets', '-q'], { CLOUDCDN_URL: base });
       assert.equal(r.status, 0);
@@ -268,23 +268,11 @@ test('info(): --quiet suppresses the "info:" prefix path', async () => {
 });
 
 test('emitList: empty list with --json emits []', async () => {
-  await withServer(jsonServer({ webhooks: [] }), async (base) => {
+  await withServer(jsonServer({ Webhooks: [] }), async (base) => {
     const r = await runAsync(['webhooks', 'list', '--json'],
       { CLOUDCDN_URL: base, CLOUDCDN_ACCOUNT_KEY: 'k' });
     assert.equal(r.status, 0);
     assert.equal(r.stdout.trim(), '[]');
-  });
-});
-
-test('audit: response body as plain array (no `logs` wrapper)', async () => {
-  await withServer(jsonServer([
-    { timestamp: '2026-05-30', action: 'x', actor: 'a', target: 't' },
-  ]), async (base) => {
-    const r = await runAsync(['audit', '--json'],
-      { CLOUDCDN_URL: base, CLOUDCDN_ACCOUNT_KEY: 'k' });
-    assert.equal(r.status, 0);
-    const rows = JSON.parse(r.stdout);
-    assert.equal(rows[0].action, 'x');
   });
 });
 
@@ -298,23 +286,12 @@ test('search: response body as plain array (no `results` wrapper)', async () => 
     });
 });
 
-test('insights top: response body as plain array', async () => {
-  await withServer(jsonServer([{ path: '/x', requests: 10, bytes: 100 }]),
+test('insights top: a body without Assets gives an empty list', async () => {
+  await withServer(jsonServer({ Period: { Days: 7 }, DateFetched: '2026' }),
     async (base) => {
       const r = await runAsync(['insights', 'top', '--json'], { CLOUDCDN_URL: base });
       assert.equal(r.status, 0);
-      const rows = JSON.parse(r.stdout);
-      assert.equal(rows.length, 1);
-    });
-});
-
-test('insights geo: response body as plain array', async () => {
-  await withServer(jsonServer([{ country: 'GB', requests: 1, bytes: 100 }]),
-    async (base) => {
-      const r = await runAsync(['insights', 'geo', '--json'], { CLOUDCDN_URL: base });
-      assert.equal(r.status, 0);
-      const rows = JSON.parse(r.stdout);
-      assert.equal(rows[0].country, 'GB');
+      assert.deepEqual(JSON.parse(r.stdout), []);
     });
 });
 
@@ -329,30 +306,8 @@ test('zones list: response body as plain array', async () => {
     });
 });
 
-test('tokens list: response body as plain array', async () => {
-  await withServer(jsonServer([{ id: 't', name: 'x', scopes: [], createdAt: '2026', expiresAt: '2026' }]),
-    async (base) => {
-      const r = await runAsync(['tokens', 'list', '--json'],
-        { CLOUDCDN_URL: base, CLOUDCDN_ACCOUNT_KEY: 'k' });
-      assert.equal(r.status, 0);
-      const rows = JSON.parse(r.stdout);
-      assert.equal(rows[0].id, 't');
-    });
-});
-
-test('webhooks list: response body as plain array', async () => {
-  await withServer(jsonServer([{ id: 'w', url: 'https://x', events: [], createdAt: '2026' }]),
-    async (base) => {
-      const r = await runAsync(['webhooks', 'list', '--json'],
-        { CLOUDCDN_URL: base, CLOUDCDN_ACCOUNT_KEY: 'k' });
-      assert.equal(r.status, 0);
-      const rows = JSON.parse(r.stdout);
-      assert.equal(rows[0].id, 'w');
-    });
-});
-
-test('logs query: response body as plain array', async () => {
-  await withServer(jsonServer([{ timestamp: '2026', level: 'info', message: 'hello' }]),
+test('logs query: reads the Entries list', async () => {
+  await withServer(jsonServer({ Period: { Days: 1, Level: null }, Entries: [{ timestamp: '2026', level: 'info', message: 'hello' }], Count: 1 }),
     async (base) => {
       const r = await runAsync(['logs', 'query', '--json'],
         { CLOUDCDN_URL: base, CLOUDCDN_ACCOUNT_KEY: 'k' });

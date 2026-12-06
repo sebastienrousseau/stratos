@@ -189,7 +189,7 @@ test('zones list: TTY mode renders DOMAINS via get() callback', async () => {
 });
 
 test('tokens list: TTY mode renders SCOPES via get() callback', async () => {
-  await withServer(jsonServer({ tokens: [
+  await withServer(jsonServer({ Tokens: [
     { id: 't1', name: 'ci', scopes: ['purge:write', 'assets:read'], createdAt: '2026-05-01' },
   ] }), async (base) => {
     const r = await runAsync(['tokens'],
@@ -200,7 +200,7 @@ test('tokens list: TTY mode renders SCOPES via get() callback', async () => {
 });
 
 test('webhooks list: TTY mode renders EVENTS via get() callback', async () => {
-  await withServer(jsonServer({ webhooks: [
+  await withServer(jsonServer({ Webhooks: [
     { id: 'w1', url: 'https://x', events: ['purge', 'deploy'], createdAt: '2026-05-01' },
   ] }), async (base) => {
     const r = await runAsync(['webhooks'],
@@ -246,8 +246,8 @@ function driveMcp(messages, env = {}, timeoutMs = 5000) {
 
 test('mcp: tool call captures stderr via the stderr.write override', async () => {
   await withServer(jsonServer({
-    Page: 1, TotalPages: 1,
-    Data: [{ Path: '/x.svg', Format: 'svg', Size: 1, ContentType: 'image/svg+xml' }],
+    Pagination: { Page: 1, TotalPages: 1 },
+    Data: [{ path: '/x.svg', format: 'svg', size: 1 }],
   }), async (base) => {
     const { stdout } = await driveMcp([
       { jsonrpc: '2.0', id: 1, method: 'initialize' },

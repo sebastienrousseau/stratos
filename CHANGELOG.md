@@ -10,10 +10,63 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 > the project has built genuine community traction. Even substantial
 > feature work is a patch-level bump at this stage.
 
-## [Unreleased]
+## [0.0.25] — Unreleased
+
+### Changed
+
+- **MCP tool descriptions name every result field.** None of the 12
+  tools has an output schema, so the description is where a client
+  learns what a call returns. Each description now names the fields of
+  its JSON result and their formats (for example `cloudcdn_ai_moderate`:
+  `url`, `safe`, `verdict`, `categories`, `reasoning`, `model`,
+  `source`, `degraded`, `dateGenerated`), names the sibling tool to use
+  instead, says what the call stores or caches, and lists its failure
+  cases with their exit codes. Parameter descriptions say where a value
+  comes from, such as a `path` field from `cloudcdn_assets`. The
+  wording was checked against the handlers and the CloudCDN API source,
+  which corrected four claims: `cloudcdn_ai_alt` and
+  `cloudcdn_ai_moderate` take a path on the CDN, because the API
+  rejects absolute URLs (the `alt_text_batch` prompt said the same and
+  is fixed too); `cloudcdn_assets` returns the page's files without a
+  page count; `cloudcdn_health` reports `bindings` with or without
+  `deep`; and `cloudcdn_cost` always prices usage from the rate card,
+  whichever endpoint the usage came from. `test/v025-mcp-descriptions.test.mjs` calls every tool through
+  `stratos mcp serve` and fails when a description omits a returned
+  field or names no sibling.
 
 ### Fixed
 
+- **Signed URLs now pass `/api/signed`.** `stratos signed` and
+  `cloudcdn_signed` signed the length-prefixed form
+  `<len>:<path>|<len>:<expires>`, but cloudcdn.pro verifies the HMAC of
+  `<path>:<expires>` (`functions/api/signed.js`, and the OpenAPI
+  description of `sig`), so every stratos-signed link was refused with
+  403 "Invalid signature". Stratos now signs `<path>:<expires>`, and a
+  test checks its URLs with the API's verification steps. *Breaking
+  for anyone who built a verifier for the length-prefixed form;* the
+  CloudCDN API never accepted it.
+- **List commands read the lists the API sends.** `insights top`,
+  `insights geo`, `logs query`, `audit`, `tokens list` and
+  `webhooks list` (and the `cloudcdn_insights_top` and
+  `cloudcdn_logs_query` MCP tools) looked for `assets`, `countries`,
+  `logs`, `tokens` and `webhooks` keys, but the API answers with
+  `Assets`, `Countries`, `Entries`, `Tokens` and `Webhooks`, so each
+  returned an empty list. Table columns now use the API's field names
+  (`Path`/`Requests`, `CountryCode`/`Requests`; the API reports no
+  bytes per file or country).
+- **`assets` reads the nested `Pagination` object.** The API puts
+  `Page` and `TotalPages` under `Pagination`; stratos read them at the
+  top level, so `--all` fetched one empty page past the end and the
+  "page N of M" hint never printed. The table columns are now
+  `path`, `format` and `size`, the fields the API sends.
+- **`cost` and `carbon` work without a billing endpoint.** cloudcdn.pro
+  has no `/api/billing/usage`. The CLI exited 69 on its 404 before
+  the fallback ran, and the fallback read `regions`, `requests` and
+  `bytes` that `/api/core/statistics` does not send, so the MCP tools
+  reported zero usage. Both now project from the statistics'
+  `Summary.TotalRequests` and `Summary.TotalBandwidth` as one region,
+  `global`, and exit 69 with "usage unavailable" when those totals are
+  missing instead of reporting zero.
 - **Homebrew smoke test in the release workflow.** Homebrew now refuses
   to load a formula from a third-party tap until the tap is trusted, so
   the 0.0.24 `smoke-verify (homebrew)` job failed before it could read

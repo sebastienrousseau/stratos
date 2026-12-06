@@ -133,7 +133,7 @@ test('output-matrix: health --output csv (single-object body → header row + va
 // ────────────────────────────────────────────────────────────────────
 
 const tokenList = {
-  tokens: [
+  Tokens: [
     { id: 'tk1', name: 'one',   scopes: ['read'] },
     { id: 'tk2', name: 'two',   scopes: ['read', 'write'] },
     { id: 'tk3', name: 'three', scopes: ['read'] },

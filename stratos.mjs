@@ -33,7 +33,7 @@ import { setTimeout as delay } from 'node:timers/promises';
  *
  * @type {string}
  */
-const VERSION = '0.0.24';
+const VERSION = '0.0.25';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Sysexits — sysexits.h conventions, so CI / make / sh can branch on cause.
@@ -1360,15 +1360,19 @@ const HELP_BY_COMMAND = {
     'a line-by-line issue list otherwise. Offline; no API call.\n',
   cost:
     'stratos cost [--days N] [--zone Z] [--projected]\n\n' +
-    'Spend breakdown by region. Reads /api/billing/usage when available;\n' +
-    'falls back to projecting from /api/core/statistics × the published\n' +
-    'rate card (--projected forces the projection mode explicitly).\n\n' +
+    'Spend breakdown by region. Reads /api/billing/usage when the API has\n' +
+    'it (cloudcdn.pro does not today); otherwise projects the account\n' +
+    'totals from /api/core/statistics × the published rate card as one\n' +
+    'region, "global" (--projected skips the billing call). Exits 69 if\n' +
+    'the statistics carry no totals, rather than reporting zero.\n\n' +
     'Output columns: region, requests, bandwidth_gb, cost_usd.\n',
   carbon:
     'stratos carbon [--days N] [--region X] [--intensity-below N]\n\n' +
     'Energy and CO2e attribution for cached traffic. gCO2e/kWh comes\n' +
     'from the Electricity Maps public API (free tier); on failure falls\n' +
-    'back to documented per-region defaults.\n\n' +
+    'back to documented per-region defaults. Usage comes from\n' +
+    '/api/billing/usage, else the /api/core/statistics totals as one\n' +
+    'region, "global" (see stratos cost --help).\n\n' +
     '--intensity-below N is the carbon-aware deploy gate: exits 0 if\n' +
     'at least one region\'s grid intensity is below the threshold, 69\n' +
     'otherwise. Use as:  stratos carbon --intensity-below 250 && stratos deploy\n\n' +
@@ -2189,8 +2193,9 @@ export async function cmdPurge(positional, flags) {
 
 /**
  * `stratos signed <path> --expires <unix-sec>` — mint an HMAC-SHA256
- * signed CDN URL **offline** (no network). The signature is over a
- * length-prefixed canonical form so paths containing `|` cannot collide.
+ * signed CDN URL **offline** (no network). The signature is the
+ * lowercase hex HMAC of `<path>:<expires>`, the message cloudcdn.pro's
+ * `/api/signed` recomputes (functions/api/signed.js).
  *
  * @param {string[]} positional - `positional[0]` is the asset path.
  * @param {Object}   flags      - `--expires`, optional `--secret`.
@@ -2210,9 +2215,9 @@ export async function cmdSigned(positional, flags) {
     'raw', enc.encode(secret),
     { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']
   );
-  // Canonical form: length-prefixed components so paths containing '|' or '\n'
-  // can never collide with the separator.
-  const canonical = `${path.length}:${path}|${String(expires).length}:${expires}`;
+  // The API verifies HMAC(`${path}:${expires}`) over the decoded query
+  // values, so sign exactly the strings the URL below carries.
+  const canonical = `${path}:${expires}`;
   const sigBytes = new Uint8Array(await crypto.subtle.sign('HMAC', key, enc.encode(canonical)));
   let hex = '';
   for (const b of sigBytes) hex += b.toString(16).padStart(2, '0');
@@ -2254,8 +2259,16 @@ async function cmdAssets(positional, flags) {
     return r;
   };
 
+  // functions/api/assets.js: { Pagination: { Page, PerPage, TotalItems,
+  // TotalPages }, Filters, DateFetched, Data: [{ name, path, project,
+  // category, format, size }] }.
+  const columns = [
+    { header: 'PATH', key: 'path' },
+    { header: 'FORMAT', key: 'format' },
+    { header: 'SIZE', key: 'size' },
+  ];
   if (flags.all) {
-    // Auto-paginate until TotalPages or an empty page.
+    // Auto-paginate until Pagination.TotalPages or an empty page.
     const acc = [];
     let page = 1;
     let total;
@@ -2263,7 +2276,7 @@ async function cmdAssets(positional, flags) {
       const { body } = await get(page);
       if (!body || !Array.isArray(body.Data)) break;
       acc.push(...body.Data);
-      total = body.TotalPages;
+      total = body.Pagination?.TotalPages;
       if (FLAGS_GLOBAL.verbose) info(`page ${page}/${total ?? '?'} → ${body.Data.length} rows`);
       if (body.Data.length === 0) break;
       if (total !== undefined && page >= total) break;
@@ -2273,25 +2286,16 @@ async function cmdAssets(positional, flags) {
       if (page > 1000) { warn('safety cap at 1000 pages'); break; }
       /* c8 ignore stop */
     }
-    emitList(acc, [
-      { header: 'PATH', key: 'Path' },
-      { header: 'FORMAT', key: 'Format' },
-      { header: 'SIZE', key: 'Size' },
-      { header: 'TYPE', key: 'ContentType' },
-    ]);
+    emitList(acc, columns);
     info(`${acc.length} asset(s) across ${page} page(s)`);
     return;
   }
 
   const { body, status } = await get(flags.page);
   if (body && Array.isArray(body.Data)) {
-    emitList(body.Data, [
-      { header: 'PATH', key: 'Path' },
-      { header: 'FORMAT', key: 'Format' },
-      { header: 'SIZE', key: 'Size' },
-      { header: 'TYPE', key: 'ContentType' },
-    ]);
-    if (body.Page !== undefined) info(`page ${body.Page} of ${body.TotalPages ?? '?'} · pass --all to fetch every page`);
+    emitList(body.Data, columns);
+    const p = body.Pagination;
+    if (p?.Page !== undefined) info(`page ${p.Page} of ${p.TotalPages ?? '?'} · pass --all to fetch every page`);
   } else {
     emit(body, status);
   }
@@ -2313,6 +2317,18 @@ async function getJson(path, flags, role = 'read') {
   const { ok, status, body } = await jsonReq(path, { flags }, { role });
   if (!ok) { emitFailure(body, status); process.exit(exitForStatus(status)); }
   return body;
+}
+
+/**
+ * The list a cloudcdn.pro response carries under `key`, or an empty
+ * array when the body has no such list.
+ *
+ * @param {any}    body - Parsed response body.
+ * @param {string} key  - Envelope field holding the list, e.g. `Entries`.
+ * @returns {Array<any>}
+ */
+function listOf(body, key) {
+  return Array.isArray(body?.[key]) ? body[key] : [];
 }
 
 /**
@@ -2351,12 +2367,11 @@ async function cmdInsights(positional, flags) {
         days: String(daysParam(flags)),
         limit: String(flags.limit || 10),
       });
+      // functions/api/insights/top-assets.js: { Period, Assets: [{ Path, Requests }], DateFetched }.
       const body = await getJson('/api/insights/top-assets?' + params, flags);
-      const rows = body.assets || body.Data || (Array.isArray(body) ? body : []);
-      emitList(rows, [
-        { header: 'PATH', key: 'path' },
-        { header: 'REQUESTS', key: 'requests' },
-        { header: 'BYTES', key: 'bytes' },
+      emitList(listOf(body, 'Assets'), [
+        { header: 'PATH', key: 'Path' },
+        { header: 'REQUESTS', key: 'Requests' },
       ]);
       return;
     }
@@ -2375,12 +2390,11 @@ async function cmdInsights(positional, flags) {
     case 'geo':
     case 'geography': {
       const params = new URLSearchParams({ days: String(daysParam(flags)) });
+      // functions/api/insights/geography.js: { Period, Countries: [{ CountryCode, Requests }], DateFetched }.
       const body = await getJson('/api/insights/geography?' + params, flags);
-      const rows = body.countries || body.Data || (Array.isArray(body) ? body : []);
-      emitList(rows, [
-        { header: 'COUNTRY', key: 'country' },
-        { header: 'REQUESTS', key: 'requests' },
-        { header: 'BYTES', key: 'bytes' },
+      emitList(listOf(body, 'Countries'), [
+        { header: 'COUNTRY', key: 'CountryCode' },
+        { header: 'REQUESTS', key: 'Requests' },
       ]);
       return;
     }
@@ -2431,9 +2445,9 @@ async function cmdAudit(flags) {
   const params = new URLSearchParams({ days: String(days) });
   if (flags.action) params.set('action', flags.action);
   if (flags.limit) params.set('limit', String(flags.limit));
+  // functions/api/core/audit-logs.js: { Period, Entries, Count, DateFetched }.
   const body = await getJson('/api/core/audit-logs?' + params, flags, 'control');
-  const rows = body.logs || body.Data || (Array.isArray(body) ? body : []);
-  emitList(rows, [
+  emitList(listOf(body, 'Entries'), [
     { header: 'TIME',    key: 'timestamp' },
     { header: 'ACTION',  key: 'action' },
     { header: 'ACTOR',   key: 'actor' },
@@ -2444,8 +2458,10 @@ async function cmdAudit(flags) {
 // ─────────────────────────────────────────────────────────────────────────────
 // FinOps & sustainability — `stratos cost` and `stratos carbon`.
 //
-// Both commands query the same `/api/billing/usage` endpoint for
-// per-region requests + bytes-transferred, then layer on top:
+// Both commands read the same usage (readUsage): per-region requests +
+// bytes from `/api/billing/usage` where the API has it, else the
+// account totals from `/api/core/statistics` as one "global" region.
+// On top of that usage:
 //
 //   cost   → multiply by published rate-card → $/region
 //   carbon → multiply by energy coefficients → kWh/region
@@ -2560,11 +2576,41 @@ function validateRulesFile(file, content) {
 }
 
 /**
+ * Usage for `cost` and `carbon`: requests and bytes per region. Reads
+ * GET /api/billing/usage unless `projected`; when that call is not
+ * answered with 2xx (cloudcdn.pro has no such endpoint, so today it is
+ * a 404), projects from the account totals in GET /api/core/statistics
+ * (`Summary.TotalRequests`, `Summary.TotalBandwidth` in bytes) as one
+ * region named `global`, because the statistics have no regional
+ * split. Statistics without those totals end the command with
+ * `EX.UNAVAILABLE` rather than reporting zero usage.
+ *
+ * @param {URLSearchParams} params    - Query forwarded to both endpoints.
+ * @param {Object}          flags     - Parsed CLI flags.
+ * @param {boolean}         projected - Skip the billing endpoint.
+ * @returns {Promise<{ mode: 'actual'|'projected', regions: Array<Object> }>}
+ */
+async function readUsage(params, flags, projected) {
+  if (!projected) {
+    const r = await jsonReq('/api/billing/usage?' + params, { flags }, { role: 'control' });
+    if (r.ok) return { mode: 'actual', regions: listOf(r.body, 'regions') };
+    info(`billing usage unavailable (HTTP ${r.status}); projecting from /api/core/statistics`);
+  }
+  const stats = await getJson('/api/core/statistics?' + params, flags, 'control');
+  const sum = stats?.Summary;
+  if (typeof sum?.TotalRequests !== 'number' || typeof sum?.TotalBandwidth !== 'number') {
+    fatal('usage unavailable: /api/core/statistics has no Summary.TotalRequests and Summary.TotalBandwidth.',
+      EX.UNAVAILABLE, 'unavailable');
+  }
+  return { mode: 'projected', regions: [{ name: 'global', requests: sum.TotalRequests, bytes: sum.TotalBandwidth }] };
+}
+
+/**
  * `stratos cost [--days N] [--projected]` — spend breakdown by
- * region. When `--projected` is passed or the cost endpoint is
- * unavailable, computes a projection from usage × the published rate
- * card. The latter is the common case during CloudCDN's rollout of
- * the billing API and lets the command work even before the API ships.
+ * region. When `--projected` is passed or the billing endpoint does not
+ * answer 2xx, projects the statistics totals × the published rate card
+ * (see {@link readUsage}). cloudcdn.pro has no billing endpoint today,
+ * so the projection is what users get.
  *
  * @param {Object} flags - `--days` (default 30), `--projected`, `--zone`, `--output`.
  * @returns {Promise<void>}
@@ -2574,32 +2620,12 @@ async function cmdCost(flags) {
   const params = new URLSearchParams({ days: String(days) });
   if (flags.zone) params.set('zone', flags.zone);
 
-  let usage;
-  try {
-    // Prefer the dedicated cost endpoint if the deployment has it.
-    if (!flags.projected) {
-      usage = await getJson('/api/billing/usage?' + params, flags, 'control');
-    }
-  /* c8 ignore start -- network-conditional defensive fallback: caller
-     hit a non-2xx that emitFailure didn't already exit on, or jsonReq
-     threw on retries-exhausted. Covered by manual QA. */
-  } catch (e) {
-    if (!flags.quiet) info(`billing endpoint unavailable (${e.message}); projecting from /api/core/statistics`);
-    usage = null;
-  }
-  /* c8 ignore stop */
-
-  if (!usage) {
-    // Project from /api/core/statistics × rate-card.
-    const stats = await getJson('/api/core/statistics?' + params, flags, 'control');
-    const regions = Array.isArray(stats?.regions) ? stats.regions : [{ name: 'global', requests: stats?.requests || 0, bytes: stats?.bytes || 0 }];
-    usage = { mode: 'projected', days, regions };
-  }
+  const usage = await readUsage(params, flags, flags.projected);
 
   /* c8 ignore start -- defensive nullish-coalesce arms: if a future
      billing API response omits regions or returns a row without
      requests/bytes, we default to 0 rather than crashing. */
-  const rows = (usage.regions || []).map((r) => {
+  const rows = usage.regions.map((r) => {
     const requests = Number(r.requests || 0);
     const gb       = Number(r.bytes || 0) / (1024 ** 3);
     const cost = (requests / 1_000_000) * COST_RATES.per_million_requests
@@ -2613,7 +2639,7 @@ async function cmdCost(flags) {
   });
   /* c8 ignore stop */
   const total = rows.reduce((s, r) => s + r.cost_usd, 0);
-  emit({ days, mode: usage.mode || 'actual', regions: rows, total_usd: Math.round(total * 100) / 100 });
+  emit({ days, mode: usage.mode, regions: rows, total_usd: Math.round(total * 100) / 100 });
 }
 
 /**
@@ -2660,23 +2686,13 @@ async function cmdCarbon(flags) {
   const params = new URLSearchParams({ days: String(days) });
   if (flags.region) params.set('region', flags.region);
 
-  let usage;
-  try {
-    usage = await getJson('/api/billing/usage?' + params, flags, 'control');
-  /* c8 ignore start -- defensive fallback; covered by manual QA. */
-  } catch (e) {
-    if (!flags.quiet) info(`billing endpoint unavailable (${e.message}); projecting from /api/core/statistics`);
-    const stats = await getJson('/api/core/statistics?' + params, flags, 'control');
-    const regions = Array.isArray(stats?.regions) ? stats.regions : [{ name: 'global', requests: stats?.requests || 0, bytes: stats?.bytes || 0 }];
-    usage = { regions };
-  }
-  /* c8 ignore stop */
+  const usage = await readUsage(params, flags, false);
 
   const liveLookup = !!flags['no-live-intensity'];
   /* c8 ignore start -- defensive nullish-coalesce arms (see cmdCost
      for the same pattern + rationale). */
   const regions = [];
-  for (const r of (usage.regions || [])) {
+  for (const r of usage.regions) {
     const requests   = Number(r.requests || 0);
     const gb         = Number(r.bytes || 0) / (1024 ** 3);
   /* c8 ignore stop */
@@ -2957,9 +2973,9 @@ async function cmdTokens(positional, flags) {
   const sub = positional[0] || 'list';
   switch (sub) {
     case 'list': {
+      // functions/api/tokens.js: { Tokens, Count }.
       const body = await getJson('/api/tokens', flags, 'control');
-      const rows = body.tokens || body.Data || (Array.isArray(body) ? body : []);
-      emitList(rows, [
+      emitList(listOf(body, 'Tokens'), [
         { header: 'ID', key: 'id' },
         { header: 'NAME', key: 'name' },
         { header: 'SCOPES', get: (r) => (r.scopes || []).join(',') },
@@ -3018,9 +3034,9 @@ async function cmdWebhooks(positional, flags) {
   const sub = positional[0] || 'list';
   switch (sub) {
     case 'list': {
+      // functions/api/webhooks.js: { Webhooks, Count }.
       const body = await getJson('/api/webhooks', flags, 'control');
-      const rows = body.webhooks || body.Data || (Array.isArray(body) ? body : []);
-      emitList(rows, [
+      emitList(listOf(body, 'Webhooks'), [
         { header: 'ID', key: 'id' },
         { header: 'URL', key: 'url' },
         { header: 'EVENTS', get: (r) => (r.events || []).join(',') },
@@ -3277,9 +3293,9 @@ async function cmdLogs(positional, flags) {
     const params = new URLSearchParams({ days: String(Number(flags.days || 1)) });
     if (flags.level) params.set('level', flags.level);
     if (flags.limit) params.set('limit', String(flags.limit));
+    // functions/api/logs.js: { Period, Entries, Count, DateFetched }.
     const body = await getJson('/api/logs?' + params, flags, 'control');
-    const rows = body.logs || (Array.isArray(body) ? body : []);
-    emitList(rows, [
+    emitList(listOf(body, 'Entries'), [
       { header: 'TIME', key: 'timestamp' },
       { header: 'LEVEL', key: 'level' },
       { header: 'MSG', key: 'message' },
@@ -3544,133 +3560,215 @@ async function cmdPasskey(positional /*, flags */) {
  */
 const MCP_TOOLS = [
   { name: 'cloudcdn_health', title: 'Check CloudCDN health',
-    desc: 'Check whether the CloudCDN edge is up before acting on it, or when another cloudcdn_ tool fails. ' +
-      'Calls GET /api/health and returns its JSON. With deep=true the server also reports each backing binding ' +
-      'as true or false under `bindings`, which is slower; use it to find which part is down. ' +
-      'Read-only and safe to repeat. Works without a key; an HTTP 5xx comes back as a tool error with exit code 75, a 4xx with 69.',
+    desc: 'Check whether the CloudCDN API is up before acting on it, or after another tool such as cloudcdn_purge or ' +
+      'cloudcdn_search fails, to tell an outage from a bad request. Calls GET /api/health (with ?deep=1 when deep is ' +
+      'true) and returns its JSON: status ("ok", or "degraded" when a required binding is down), timestamp (ISO 8601), ' +
+      'apiVersion, bindings (each backing binding\'s name mapped to true when it is configured), and checks, a list of ' +
+      'probes with name, configured, healthy, method and, for bindings the API can run without, optional. Without deep ' +
+      'each probe only checks that the binding exists (method "shape"); with deep the assets and KV probes make real ' +
+      'reads and add latencyMs, and error when they fail, which is slower. Read-only, stores nothing, safe to repeat, ' +
+      'needs no key. A degraded API answers HTTP 503: the request is retried (3 times by default), then the call fails ' +
+      'as a tool error carrying the same body and exit code 75. A network failure after the retries is a JSON-RPC error.',
     annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
     schema: { type: 'object', properties: {
-      deep: { type: 'boolean', description: 'Also check every backing binding. Default false.' },
+      deep: { type: 'boolean', description: 'true to probe the assets and KV bindings with real reads (slower; adds latencyMs ' +
+        'and error), after a "degraded" status, to see which binding is down. Omit or false for the quick existence check.' },
     } } },
   { name: 'cloudcdn_purge', title: 'Purge the CDN cache',
-    desc: 'Remove cached copies from the CloudCDN edge so the next request fetches the asset from origin. ' +
-      'Use it after replacing a file at the same path; it does not delete the asset itself. Give exactly one target: ' +
-      'urls (absolute URLs, e.g. ["https://cloudcdn.pro/acme/v1/hero.webp"]), tags (cache tags), or ' +
-      'everything=true for the whole zone. When several are given, everything wins over tags, and tags over urls. ' +
-      'Cannot be undone, and a full purge sends every request to origin until the cache refills, so prefer urls or tags. ' +
-      'Needs CLOUDCDN_ACCOUNT_KEY. Returns the purge API response; with no target the call fails with exit code 64.',
+    desc: 'Remove cached copies from the CloudCDN edge so the next request fetches the file from origin; the stored ' +
+      'file itself is not deleted. Use it after replacing a file at the same path. To find what to purge use ' +
+      'cloudcdn_assets or cloudcdn_insights_top; if the API seems down, check cloudcdn_health first. Give one target: ' +
+      'urls, tags, or everything=true for the whole zone; if several are given, everything wins over tags and tags over ' +
+      'urls. Calls POST /api/purge with CLOUDCDN_ACCOUNT_KEY and returns its JSON: success (boolean), purged (the urls ' +
+      'or tags sent, or "everything"), remaining_today (purges left of the daily allowance) and cloudflare (the upstream ' +
+      'purge API\'s raw response). Cannot be undone, and a full purge sends every request to origin until the cache ' +
+      'refills, so prefer urls or tags. Fails: no target, exit code 64; no CLOUDCDN_ACCOUNT_KEY, a JSON-RPC error; the ' +
+      'API rejects an empty list, more than 30 URLs or tags, URLs outside https://cloudcdn.pro/ and tags other than ' +
+      'letters, digits and hyphens (HTTP 400, exit code 69), a wrong key (HTTP 401, exit code 77), and more than 100 ' +
+      'purges a day (HTTP 429, exit code 75).',
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
     schema: { type: 'object', properties: {
-      urls: { type: 'array', items: { type: 'string' }, description: 'Absolute URLs to purge, one entry per cached object.' },
-      tags: { type: 'array', items: { type: 'string' }, description: 'Cache tags; purges every object carrying any of them.' },
-      everything: { type: 'boolean', description: 'Purge the whole zone. Takes precedence over tags and urls.' },
+      urls: { type: 'array', items: { type: 'string' }, description: 'Absolute URLs of cached files, at most 30: the CDN ' +
+        'origin plus a path from cloudcdn_assets or cloudcdn_insights_top, e.g. "https://cloudcdn.pro/acme/v1/hero.webp".' },
+      tags: { type: 'array', items: { type: 'string' }, description: 'Cache tags your deploy attached to files (letters, ' +
+        'digits and hyphens, e.g. "release-42"), at most 30; purges every file carrying any of them.' },
+      everything: { type: 'boolean', description: 'true to purge the whole zone. Overrides tags and urls; use it only when ' +
+        'no list of URLs or tags covers the change.' },
     } } },
   { name: 'cloudcdn_assets', title: 'List catalogue assets',
-    desc: 'List the assets stored on CloudCDN, one page at a time, filtered by project or file format. ' +
-      'Use it to enumerate or audit what exists (for example every webp in one project); to find assets by meaning or ' +
-      'name use cloudcdn_search instead. Calls GET /api/assets and returns that page of assets with the page count; ' +
-      'ask for page=2, 3, … until the page is empty. Read-only, uses CLOUDCDN_ACCESS_KEY when set.',
+    desc: 'List the files stored on CloudCDN, one page at a time, filtered by project and file format: use it to ' +
+      'enumerate or audit what exists, for example every webp in one project. To find files by what they show or by a ' +
+      'word in their name use cloudcdn_search instead; for the most requested files use cloudcdn_insights_top. Calls ' +
+      'GET /api/assets and returns a JSON array of that page\'s files, sorted by name, each with name (file name), path ' +
+      '(relative to the CDN root, e.g. "acme/v1/hero.webp"), project, category, format (file extension) and size ' +
+      '(bytes). The API puts 50 files on a page; ask for page 2, 3, ... until the array is empty. If the API answers ' +
+      'without a Data list, its JSON is returned unchanged. Read-only. Sends CLOUDCDN_ACCESS_KEY, or else ' +
+      'CLOUDCDN_ACCOUNT_KEY; without a valid key the API answers 401 (exit code 77). HTTP 429 or 5xx fail with exit ' +
+      'code 75 after retries, other 4xx with exit code 69.',
     annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
     schema: { type: 'object', properties: {
-      project: { type: 'string', description: 'Project (top-level folder) to list, e.g. "acme". Omit for all projects.' },
-      format: { type: 'string', description: 'File extension to keep, e.g. "webp", "svg" or "mp4".' },
-      page: { type: 'number', description: '1-based page number. Default 1.' },
+      project: { type: 'string', description: 'Project to list: the first path segment, as in the project field of an ' +
+        'earlier result, e.g. "acme". Omit for every project.' },
+      format: { type: 'string', description: 'File extension without the dot, as in the format field, e.g. "webp", ' +
+        '"svg" or "mp4". Omit for every format.' },
+      page: { type: 'number', description: '1-based page number: start at 1 and add 1 while the previous page was not ' +
+        'empty. Default 1.' },
     } } },
   { name: 'cloudcdn_insights_summary', title: 'Summarise traffic',
-    desc: 'Get one aggregate of CloudCDN traffic over the last N days: total requests, bandwidth and cache hit ratio. ' +
-      'Use it for a quick health or usage overview; for the busiest individual assets use ' +
-      'cloudcdn_insights_top, and for money or energy use cloudcdn_cost or cloudcdn_carbon. Calls ' +
-      'GET /api/insights/summary and returns its JSON. Read-only. days outside 1..90 fails with exit code 64.',
+    desc: 'Get one set of CloudCDN traffic totals over the last N days: use it for a usage overview, or to see whether ' +
+      'a change moved the cache hit rate. For the busiest individual files use cloudcdn_insights_top, for spend ' +
+      'cloudcdn_cost, for energy and emissions cloudcdn_carbon, and for individual log lines cloudcdn_logs_query. ' +
+      'Calls GET /api/insights/summary and returns its JSON: Period ({Days, Zone}, Zone "all" when not filtered), ' +
+      'TotalRequests, TotalBandwidth (human-readable, e.g. "1.2 GB"), TotalBandwidthBytes, CacheHitRate (a percentage ' +
+      'string such as "93.4%", or "N/A" without cache data), UniqueCountries and DateFetched (ISO 8601). With zone set, ' +
+      'only TotalRequests is narrowed to that zone\'s paths; the other figures stay account-wide. Read-only. days ' +
+      'outside 1..90 fails with exit code 64 before any request. Sends CLOUDCDN_ACCESS_KEY, or else ' +
+      'CLOUDCDN_ACCOUNT_KEY; without a valid key the API answers 401 (exit code 77).',
     annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
     schema: { type: 'object', properties: {
-      days: { type: 'number', description: 'Look-back window in days, 1 to 90. Default 7.' },
-      zone: { type: 'string', description: 'Restrict to one zone (hostname). Omit for every zone.' },
+      days: { type: 'number', description: 'Look-back window in whole days ending today (UTC), 1 to 90. Default 7.' },
+      zone: { type: 'string', description: 'Zone to count: the first path segment of its files, usually a project from ' +
+        'cloudcdn_assets, e.g. "acme". Omit for every zone.' },
     } } },
   { name: 'cloudcdn_insights_top', title: 'Rank the most requested assets',
-    desc: 'Rank the assets that received the most requests over the last N days, busiest first, with each one\'s ' +
-      'path, request count and bytes served. Use it to find what to optimise, cache longer, or purge after a release; ' +
-      'for totals across all assets use cloudcdn_insights_summary. Calls GET /api/insights/top-assets. Read-only. ' +
-      'days outside 1..90 fails with exit code 64.',
+    desc: 'Rank the files that received the most requests over the last N days, busiest first: use it to find what to ' +
+      'optimise, cache longer, or purge with cloudcdn_purge after a release. For totals across all files use ' +
+      'cloudcdn_insights_summary; to list files regardless of traffic use cloudcdn_assets. Calls ' +
+      'GET /api/insights/top-assets and returns the response\'s Assets list as a JSON array, each entry with Path ' +
+      '(with a leading slash, e.g. "/acme/v1/hero.webp") and Requests (the request count over the window); the API ' +
+      'reports no bytes per file. A response without an Assets list gives an empty array. Read-only. days outside 1..90 fails with exit code 64 before any request. Sends ' +
+      'CLOUDCDN_ACCESS_KEY, or else CLOUDCDN_ACCOUNT_KEY; without a valid key the API answers 401 (exit code 77).',
     annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
     schema: { type: 'object', properties: {
-      days: { type: 'number', description: 'Look-back window in days, 1 to 90. Default 7.' },
-      limit: { type: 'number', description: 'How many assets to return. Default 10.' },
+      days: { type: 'number', description: 'Look-back window in whole days ending today (UTC), 1 to 90. Default 7.' },
+      limit: { type: 'number', description: 'How many files to return, busiest first. Default 10.' },
     } } },
   { name: 'cloudcdn_ai_alt', title: 'Write alt text for an image',
-    desc: 'Generate alt text for an image with CloudCDN\'s vision model, for accessibility or SEO. ' +
-      'Pass the absolute URL of an image the edge can fetch, typically one found with cloudcdn_assets or cloudcdn_search. ' +
-      'Calls GET /api/ai/alt-text and returns its JSON with the suggested text. Nothing is stored. ' +
-      'To check whether an image is safe to publish use cloudcdn_ai_moderate.',
+    desc: 'Generate alt text for one image with CloudCDN\'s vision model, for accessibility or SEO. To check whether ' +
+      'an image is safe to publish use cloudcdn_ai_moderate instead; to find images use cloudcdn_assets or ' +
+      'cloudcdn_search. Calls GET /api/ai/alt-text and returns its JSON: url (the path sent), alt (the suggested ' +
+      'text), model (the vision model), source ("ai" when generated now, "cached" when served from the API\'s cache), ' +
+      'degraded (true for a cached answer) and dateGenerated (ISO 8601). Changes nothing in the catalogue, but the API ' +
+      'caches the text per path for 24 hours, so a repeat call returns the same text. Fails: an absolute http(s) URL, ' +
+      'or a path containing "..", is rejected (HTTP 400, exit code 69); an image the API cannot fetch, HTTP 404 (exit ' +
+      'code 69); the vision model unavailable or its daily budget used up, HTTP 503 (exit code 75 after retries); no ' +
+      'valid key, HTTP 401 (exit code 77).',
     annotations: { readOnlyHint: true, idempotentHint: false, openWorldHint: true },
     schema: { type: 'object', properties: {
-      url: { type: 'string', description: 'Absolute image URL, e.g. "https://cloudcdn.pro/acme/v1/hero.webp".' },
+      url: { type: 'string', description: 'The image\'s path on the CDN, not an absolute URL: the path field from ' +
+        'cloudcdn_assets or cloudcdn_search with a leading slash, e.g. "/acme/v1/hero.webp".' },
     }, required: ['url'] } },
   { name: 'cloudcdn_ai_moderate', title: 'Classify an image for safety',
-    desc: 'Classify an image for unsafe content before publishing it. ' +
-      'Pass the absolute URL of an image the edge can fetch. Calls GET /api/ai/moderate and returns the ' +
-      'classification as JSON; deciding what to block is left to the caller. Nothing is stored or removed. ' +
-      'To describe an image instead use cloudcdn_ai_alt.',
+    desc: 'Classify one image for unsafe content before publishing it. To describe an image instead use ' +
+      'cloudcdn_ai_alt; to find images use cloudcdn_assets or cloudcdn_search. Calls GET /api/ai/moderate and returns ' +
+      'its JSON: url (the path sent), safe (true only when verdict is "safe"), verdict ("safe", "borderline" or ' +
+      '"unsafe"), categories (a score from 0 to 1 for each of nudity, violence, drugs, hateSymbols and gore), ' +
+      'reasoning (one sentence from the model), model, source ("ai" or "cached"), degraded (true for a cached answer) ' +
+      'and dateGenerated (ISO 8601). When the model\'s answer cannot be parsed, verdict is "borderline" with every ' +
+      'score 0. Deciding what to block is left to the caller; nothing is removed, and the API caches the verdict per ' +
+      'path for 24 hours. Fails: an absolute http(s) URL, or a path containing "..", is rejected (HTTP 400, exit code ' +
+      '69); an image the API cannot fetch, HTTP 404 (exit code 69); the vision model unavailable, HTTP 503 (exit code ' +
+      '75 after retries); no valid key, HTTP 401 (exit code 77).',
     annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
     schema: { type: 'object', properties: {
-      url: { type: 'string', description: 'Absolute image URL, e.g. "https://cloudcdn.pro/acme/v1/hero.webp".' },
+      url: { type: 'string', description: 'The image\'s path on the CDN, not an absolute URL: the path field from ' +
+        'cloudcdn_assets or cloudcdn_search with a leading slash, e.g. "/acme/v1/hero.webp".' },
     }, required: ['url'] } },
   { name: 'cloudcdn_search', title: 'Search assets',
-    desc: 'Find assets with CloudCDN\'s hybrid search (vector similarity plus fuzzy text match), ranked by relevance, e.g. q="dark logo" or ' +
-      'q="pricing hero". Returns each hit\'s path, score and type. Use it when you know what you want but not where ' +
-      'it is; to list everything in a project or format use cloudcdn_assets. Calls GET /api/search. Read-only. ' +
-      'An empty q fails with exit code 64.',
+    desc: 'Find files by meaning or by words in their name, ranked by relevance, e.g. q="dark logo" or q="pricing ' +
+      'hero": use it when you know what you want but not where it is. To list everything in a project or format use ' +
+      'cloudcdn_assets; to describe a hit use cloudcdn_ai_alt. Calls GET /api/search, which tries vector similarity ' +
+      'first and falls back to fuzzy matching on names and paths, and returns a JSON array of hits, best first, each ' +
+      'with name, path, project, category, format, size (bytes) and score (higher is closer). The API returns 20 hits ' +
+      'by default and at most 50. Read-only. An empty q fails with exit code 64 before any request; more than 100 ' +
+      'searches a minute (HTTP 429) or a server error fails with exit code 75 after retries.',
     annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
     schema: { type: 'object', properties: {
-      q: { type: 'string', description: 'Search text; must not be empty.' },
-      limit: { type: 'number', description: 'Maximum hits to return. Server default when omitted.' },
+      q: { type: 'string', description: 'What you are looking for, in words, e.g. "dark logo"; must not be empty.' },
+      limit: { type: 'number', description: 'Maximum hits to return. The API uses 20 when omitted and caps it at 50.' },
     }, required: ['q'] } },
   { name: 'cloudcdn_signed', title: 'Mint a signed URL',
-    desc: 'Create a time-limited URL for a private asset, to share it without making it public. Runs offline: it ' +
-      'computes an HMAC-SHA256 over the path and expiry locally and makes no network call, so it also works when ' +
-      'the API is down. The URL stops working at `expires`, an absolute Unix time in seconds (e.g. now + 3600 for ' +
-      'one hour), not a duration. The secret comes from `secret` or else SIGNED_URL_SECRET; without either the call ' +
-      'fails with exit code 78. Returns the URL as <CLOUDCDN_URL>/api/signed?path=…&expires=…&sig=….',
+    desc: 'Create a time-limited link to a private file, to share it without making it public. Runs offline: it ' +
+      'computes an HMAC-SHA256 signature locally, makes no network call and stores nothing, so it works when the API ' +
+      'is down; find the path with cloudcdn_assets or cloudcdn_search, and check the API with cloudcdn_health. ' +
+      'Returns one line of text, not JSON: <CLOUDCDN_URL>/api/signed?path=...&expires=...&sig=..., where path is the ' +
+      'URL-encoded file path, expires the expiry as given, and sig the 64-character lowercase hex HMAC of ' +
+      '"<path>:<expires>", the message GET /api/signed checks with the same secret. expires is an absolute Unix time ' +
+      'in seconds (e.g. now + 3600 for one hour), not a duration, and is not compared with the clock here: a past ' +
+      'value gives a link the API answers with 403 "URL expired". The API also answers 403 to a path that does not ' +
+      'start with "/" or that contains "..", "//" or a NUL byte. The secret comes from secret, else ' +
+      'SIGNED_URL_SECRET from the environment, the stratos profile or the OS keychain. Fails: no path or expires, ' +
+      'exit code 64; no secret, exit code 78.',
     annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
     schema: { type: 'object', properties: {
-      path: { type: 'string', description: 'Asset path to sign, e.g. "/acme/v1/report.pdf".' },
-      expires: { type: 'number', description: 'Expiry as Unix time in seconds, e.g. 1767225600.' },
-      secret: { type: 'string', description: 'Signing secret. Prefer leaving it unset so SIGNED_URL_SECRET is used.' },
+      path: { type: 'string', description: 'File path to sign, with a leading slash: the path field from ' +
+        'cloudcdn_assets or cloudcdn_search with "/" put in front, e.g. "/acme/v1/report.pdf". Signed exactly as ' +
+        'given.' },
+      expires: { type: 'number', description: 'Expiry as Unix time in seconds: the current time plus the lifetime you ' +
+        'want, e.g. 1767225600.' },
+      secret: { type: 'string', description: 'Signing secret shared with the API. Leave it unset so SIGNED_URL_SECRET ' +
+        'is used and the secret stays out of the conversation.' },
     }, required: ['path', 'expires'] } },
   { name: 'cloudcdn_logs_query', title: 'Query edge logs',
-    desc: 'Read past CloudCDN edge log entries to investigate errors or a traffic spike. ' +
-      'Each entry has a timestamp, level and message. Narrow with level (e.g. "error" or "warn") and cap the size ' +
-      'with limit; for counts rather than entries use cloudcdn_insights_summary. Calls GET /api/logs. Read-only; ' +
-      'needs CLOUDCDN_ACCOUNT_KEY.',
+    desc: 'Read past CloudCDN API log entries to investigate errors or a traffic spike. For counts rather than ' +
+      'entries use cloudcdn_insights_summary; to check whether the API is up now use cloudcdn_health. Calls ' +
+      'GET /api/logs with CLOUDCDN_ACCOUNT_KEY and returns the response\'s Entries list as a JSON array, newest ' +
+      'first, each entry with timestamp (ISO 8601), level ("error", "warn" or "info"), code (the event code) and message, plus ' +
+      'any context fields it was logged with; a response without an Entries list gives an empty array. Read-only. Fails: ' +
+      'no CLOUDCDN_ACCOUNT_KEY, a JSON-RPC error; a wrong key, HTTP 401 (exit code 77); HTTP 429 or 5xx, exit code 75 ' +
+      'after retries.',
     annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
     schema: { type: 'object', properties: {
-      days: { type: 'number', description: 'Look-back window in days. Default 1.' },
-      level: { type: 'string', description: 'Only entries at this level, e.g. "error", "warn" or "info".' },
-      limit: { type: 'number', description: 'Maximum entries to return.' },
+      days: { type: 'number', description: 'Look-back window in days ending today (UTC). Default 1; the API reads at ' +
+        'most 7.' },
+      level: { type: 'string', description: 'Only entries at this level: "error", "warn" or "info". Omit for every ' +
+        'level.' },
+      limit: { type: 'number', description: 'Maximum entries to return. The API uses 100 when omitted and caps it at ' +
+        '500.' },
     } } },
   { name: 'cloudcdn_cost', title: 'Break down spend by region',
-    desc: 'Estimate what CloudCDN traffic cost over the last N days: one row per region with its cost_usd, and ' +
-      'total_usd. Uses the billing API when it answers; otherwise, or with projected=true, it projects cost from ' +
-      'usage statistics and the published rate card, and sets mode to "projected" instead of "actual". Use it for FinOps ' +
-      'questions; for energy and emissions use cloudcdn_carbon. Read-only; needs CLOUDCDN_ACCOUNT_KEY. ' +
-      'days outside 1..30 fails with exit code 64.',
+    desc: 'Estimate what CloudCDN traffic cost over the last N days, per region and in total, for FinOps questions. ' +
+      'For energy and emissions use cloudcdn_carbon, which reads the same usage; for traffic without prices use ' +
+      'cloudcdn_insights_summary. Asks GET /api/billing/usage for per-region requests and bytes first; cloudcdn.pro ' +
+      'has no such endpoint today and answers 404, so the usage normally comes from the account totals of ' +
+      'GET /api/core/statistics (Summary.TotalRequests and Summary.TotalBandwidth) as a single region named ' +
+      '"global", with no split by region; projected=true skips the billing call. With zone set, the statistics narrow ' +
+      'only the request count to that zone, and bandwidth stays account-wide. Prices are always computed locally from ' +
+      'the published rate card, $0.20 per million requests plus $0.05 per GB. Returns JSON: days, mode ("actual" ' +
+      'from billing usage, "projected" from statistics), regions (each with region, requests, bandwidth_gb and ' +
+      'cost_usd, rounded to cents) and total_usd. When the billing call is not answered with 2xx, a line naming its ' +
+      'HTTP status follows the JSON. Read-only. Fails: no CLOUDCDN_ACCOUNT_KEY, a JSON-RPC error; days outside ' +
+      '1..30, exit code 64; statistics without those totals, exit code 69, instead of reporting zero usage.',
     annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
     schema: { type: 'object', properties: {
       days: { type: 'number', description: 'Look-back window in days, 1 to 30. Default 7.' },
-      zone: { type: 'string', description: 'Restrict to one zone (hostname). Omit for every zone.' },
-      projected: { type: 'boolean', description: 'Skip the billing API and always project from usage. Default false.' },
+      zone: { type: 'string', description: 'Zone to restrict usage to, usually a project from cloudcdn_assets, e.g. ' +
+        '"acme"; passed to both endpoints as is (the statistics narrow only requests). Omit for every zone.' },
+      projected: { type: 'boolean', description: 'true to skip /api/billing/usage and project from ' +
+        '/api/core/statistics. Default false.' },
     } } },
   { name: 'cloudcdn_carbon', title: 'Estimate energy and CO2e',
-    desc: 'Estimate the energy (kWh) and emissions (grams CO2e) of CloudCDN traffic over the last N days, per ' +
-      'region and in total, from request and bandwidth counts multiplied by each region\'s grid carbon intensity. ' +
-      'Use it for sustainability reporting, or as a carbon-aware deploy gate: with intensity-below set, the call ' +
-      'succeeds only if at least one region\'s grid intensity is below that many g CO2e/kWh, and otherwise returns ' +
-      'the same report as a tool error with exit code 69. Read-only; needs CLOUDCDN_ACCOUNT_KEY. days outside 1..30 ' +
-      'fails with exit code 64.',
+    desc: 'Estimate the energy (kWh) and emissions (grams CO2e) of CloudCDN traffic over the last N days, per region ' +
+      'and in total, for sustainability reporting or as a carbon-aware deploy gate. For money use cloudcdn_cost, which ' +
+      'reads the same usage: GET /api/billing/usage when the API has it (cloudcdn.pro answers 404 today), otherwise ' +
+      'the account totals of GET /api/core/statistics as a single region named "global", with no split by region. ' +
+      'Energy is computed locally at 0.0000001 kWh per request plus 0.0002 ' +
+      'kWh per GB; grid intensity is a built-in average per region (400 g/kWh for a region it does not know), or the ' +
+      'live value from api.electricitymap.org when the API tags a region with an electricity_maps_zone. Returns JSON: ' +
+      'days; regions, each with region, requests, bandwidth_gb, compute_kwh, transfer_kwh, total_kwh, ' +
+      'intensity_g_per_kwh, intensity_source ("static" or "electricity_maps") and co2e_g; and totals (total_kwh, ' +
+      'total_co2e_g). With intensity-below set it also returns threshold and cleanest (the lowest regional ' +
+      'intensity), and unless cleanest is below threshold the call fails with exit code 69, still carrying the report. ' +
+      'Read-only. Fails: no CLOUDCDN_ACCOUNT_KEY, a JSON-RPC error; days outside 1..30, exit code 64; statistics ' +
+      'without request and bandwidth totals, exit code 69, instead of reporting zero usage.',
     annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
     schema: { type: 'object', properties: {
       days: { type: 'number', description: 'Look-back window in days, 1 to 30. Default 7.' },
-      region: { type: 'string', description: 'Restrict to one region name, as cloudcdn_cost reports it.' },
-      'intensity-below': { type: 'number', description: 'Gate threshold in g CO2e/kWh, e.g. 250.' },
+      region: { type: 'string', description: 'One region, as named in the region field of an earlier cloudcdn_carbon ' +
+        'or cloudcdn_cost result, e.g. "eu-north"; passed to the billing endpoint as is. The statistics fallback ' +
+        'ignores it and still reports "global".' },
+      'intensity-below': { type: 'number', description: 'Deploy-gate threshold in g CO2e/kWh, e.g. 250: the call ' +
+        'succeeds only if some region\'s intensity is below it. Omit to report without gating.' },
     } } },
 ];
 
@@ -3854,7 +3952,7 @@ const MCP_PROMPTS = [
     ],
     render: ({ project, format = 'jpg' }) => [
       'List every ' + format + ' asset in `' + project + '` via the `cloudcdn_assets` tool.',
-      'For each one, call `cloudcdn_ai_alt` with the absolute URL and collect the results into',
+      'For each one, call `cloudcdn_ai_alt` with its path (leading slash) and collect the results into',
       'a markdown table `| path | alt text |`. Skip any that error and report them at the end.',
     ].join('\n'),
   },
@@ -4395,7 +4493,7 @@ const COMMAND_META = Object.freeze({
   stats:      { exits: [EX.OK, EX.UNAVAILABLE, EX.TEMPFAIL, EX.NOPERM, EX.CONFIG],                              since: '0.0.1', summary: 'Numeric snapshot — requests, bandwidth, cache ratio.' },
   analytics:  { exits: [EX.OK, EX.USAGE, EX.UNAVAILABLE, EX.TEMPFAIL, EX.NOPERM, EX.CONFIG],                    since: '0.0.5', summary: 'Raw analytics filter query.' },
   audit:      { exits: [EX.OK, EX.UNAVAILABLE, EX.TEMPFAIL, EX.NOPERM, EX.CONFIG],                              since: '0.0.5', summary: 'Audit-trail query (immutable activity log).' },
-  cost:       { exits: [EX.OK, EX.UNAVAILABLE, EX.TEMPFAIL, EX.NOPERM, EX.CONFIG], mcp_tool: 'cloudcdn_cost',     since: '0.0.20', summary: 'Spend breakdown by region; projects from usage when billing API is offline.' },
+  cost:       { exits: [EX.OK, EX.UNAVAILABLE, EX.TEMPFAIL, EX.NOPERM, EX.CONFIG], mcp_tool: 'cloudcdn_cost',     since: '0.0.20', summary: 'Spend breakdown by region; projects from the statistics totals when the API has no billing usage.' },
   carbon:     { exits: [EX.OK, EX.UNAVAILABLE, EX.TEMPFAIL, EX.NOPERM, EX.CONFIG], mcp_tool: 'cloudcdn_carbon',   since: '0.0.20', summary: 'Energy + CO2e attribution; --intensity-below for carbon-aware deploy gating.' },
   zones:      { exits: [EX.OK, EX.USAGE, EX.UNAVAILABLE, EX.TEMPFAIL, EX.NOPERM, EX.CONFIG],                    since: '0.0.4', summary: 'Tenant zones and custom-domain attachment.' },
   rules:      { exits: [EX.OK, EX.USAGE, EX.DATAERR, EX.UNAVAILABLE, EX.TEMPFAIL, EX.NOPERM, EX.CONFIG],         since: '0.0.4', summary: '_headers / _redirects as code with LCS diff and local validate.' },

@@ -69,7 +69,7 @@ const json = (body) => (req, res) => {
 
 test('tokens list (TTY/table): row without scopes → get()=[].join() (L2424)', async () => {
   const { srv, base } = await startServer(
-    json({ tokens: [{ id: 'tk', name: 'n' /* no scopes key */ }] }));
+    json({ Tokens: [{ id: 'tk', name: 'n' /* no scopes key */ }] }));
   try {
     const r = await run(['tokens', 'list'], {
       ...COMMON_AUTH, CLOUDCDN_URL: base, STRATOS_FORCE_TTY: '1',
@@ -81,7 +81,7 @@ test('tokens list (TTY/table): row without scopes → get()=[].join() (L2424)', 
 
 test('webhooks list (TTY/table): row without events (L2485)', async () => {
   const { srv, base } = await startServer(
-    json({ webhooks: [{ id: 'wh', url: 'https://x' /* no events */ }] }));
+    json({ Webhooks: [{ id: 'wh', url: 'https://x' /* no events */ }] }));
   try {
     const r = await run(['webhooks', 'list'], {
       ...COMMON_AUTH, CLOUDCDN_URL: base, STRATOS_FORCE_TTY: '1',
@@ -117,7 +117,7 @@ test('zones list (TTY/table): row with singular domain string', async () => {
 
 test('audit (TTY/table): exercise renderTable arm (L777)', async () => {
   const { srv, base } = await startServer(
-    json({ logs: [{ timestamp: 't', action: 'a', actor: 'u', target: 'x' }] }));
+    json({ Entries: [{ timestamp: 't', action: 'a', actor: 'u', target: 'x' }] }));
   try {
     const r = await run(['audit'], {
       ...COMMON_AUTH, CLOUDCDN_URL: base, STRATOS_FORCE_TTY: '1',
@@ -129,7 +129,7 @@ test('audit (TTY/table): exercise renderTable arm (L777)', async () => {
 
 test('insights geo (TTY/table)', async () => {
   const { srv, base } = await startServer(
-    json({ countries: [{ country: 'FR', requests: 10, bytes: 100 }] }));
+    json({ Countries: [{ CountryCode: 'FR', Requests: 10 }] }));
   try {
     const r = await run(['insights', 'geo'], {
       ...COMMON_AUTH, CLOUDCDN_URL: base, STRATOS_FORCE_TTY: '1',
@@ -189,7 +189,7 @@ test('stats --output yaml: single-object body', async () => {
 
 test('--output csv: rows with null cells (L957 — null/undefined arm)', async () => {
   const { srv, base } = await startServer(
-    json({ tokens: [{ id: 'tk', name: null, scopes: null }] }));
+    json({ Tokens: [{ id: 'tk', name: null, scopes: null }] }));
   try {
     const r = await run(['tokens', 'list', '--output', 'csv'],
       { ...COMMON_AUTH, CLOUDCDN_URL: base });
@@ -202,7 +202,7 @@ test('--output csv: rows with null cells (L957 — null/undefined arm)', async (
 // added but ensure once more with a list endpoint that returns an empty
 // list under the primary key.
 test('--output csv: emitList of empty array → "" (L933)', async () => {
-  const { srv, base } = await startServer(json({ tokens: [] }));
+  const { srv, base } = await startServer(json({ Tokens: [] }));
   try {
     const r = await run(['tokens', 'list', '--output', 'csv'],
       { ...COMMON_AUTH, CLOUDCDN_URL: base });
@@ -341,7 +341,7 @@ test('MCP_TOOLS: every tool has a name + description + schema', () => {
 
 test('tokens list (TTY/table): row with scopes array', async () => {
   const { srv, base } = await startServer(
-    json({ tokens: [{ id: 'tk', name: 'n', scopes: ['read', 'write'] }] }));
+    json({ Tokens: [{ id: 'tk', name: 'n', scopes: ['read', 'write'] }] }));
   try {
     const r = await run(['tokens', 'list'], {
       ...COMMON_AUTH, CLOUDCDN_URL: base, STRATOS_FORCE_TTY: '1',
@@ -353,7 +353,7 @@ test('tokens list (TTY/table): row with scopes array', async () => {
 
 test('webhooks list (TTY/table): row with events array', async () => {
   const { srv, base } = await startServer(
-    json({ webhooks: [{ id: 'wh', url: 'https://x', events: ['purge', 'invalidate'] }] }));
+    json({ Webhooks: [{ id: 'wh', url: 'https://x', events: ['purge', 'invalidate'] }] }));
   try {
     const r = await run(['webhooks', 'list'], {
       ...COMMON_AUTH, CLOUDCDN_URL: base, STRATOS_FORCE_TTY: '1',
@@ -411,10 +411,10 @@ test('rules diff: identical remote/local exits 0', async () => {
   }
 });
 
-// Logs query via mock; also exercises the body.logs primary key arm (L2740).
-test('logs query: body.logs primary key + TTY/table', async () => {
+// Logs query via mock, rendered as a table.
+test('logs query: Entries + TTY/table', async () => {
   const { srv, base } = await startServer(
-    json({ logs: [{ timestamp: 't', level: 'info', message: 'hi' }] }));
+    json({ Entries: [{ timestamp: 't', level: 'info', message: 'hi' }], Count: 1 }));
   try {
     const r = await run(['logs', 'query'], {
       ...COMMON_AUTH, CLOUDCDN_URL: base, STRATOS_FORCE_TTY: '1',
@@ -424,13 +424,13 @@ test('logs query: body.logs primary key + TTY/table', async () => {
   } finally { srv.close(); }
 });
 
-test('logs query: bare-array body fallback', async () => {
+test('logs query: a body without Entries gives an empty list', async () => {
   const { srv, base } = await startServer(
     json([{ timestamp: 't', level: 'warn', message: 'bare' }]));
   try {
     const r = await run(['logs', 'query', '--output', 'json'],
       { ...COMMON_AUTH, CLOUDCDN_URL: base });
     assert.equal(r.status, 0);
-    assert.match(r.stdout, /bare/);
+    assert.equal(r.stdout.trim(), '[]');
   } finally { srv.close(); }
 });

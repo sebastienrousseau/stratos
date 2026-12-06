@@ -60,7 +60,7 @@ test('--output ndjson on list endpoint: one row per line', async () => {
   let srv, base;
   try {
     ({ srv, base } = await startServer(json({
-      tokens: [
+      Tokens: [
         { id: 'tk1', name: 'one', scopes: ['read'] },
         { id: 'tk2', name: 'two', scopes: ['read', 'write'] },
         { id: 'tk3', name: 'three', scopes: ['read'] },
@@ -102,7 +102,7 @@ test('--output ndjson on single-object endpoint: single line', async () => {
 test('--output jsonl: accepted as alias for ndjson', async () => {
   let srv, base;
   try {
-    ({ srv, base } = await startServer(json({ tokens: [{ id: 'tk1', name: 'one' }] })));
+    ({ srv, base } = await startServer(json({ Tokens: [{ id: 'tk1', name: 'one' }] })));
     const r = await run(['tokens', 'list', '--output', 'jsonl'],
       { ...COMMON_AUTH, CLOUDCDN_URL: base });
     assert.equal(r.status, 0);
@@ -123,7 +123,7 @@ test('--output bogus: rejected with EX_USAGE + helpful message', async () => {
 test('--output ndjson on empty list: emits nothing (zero lines)', async () => {
   let srv, base;
   try {
-    ({ srv, base } = await startServer(json({ tokens: [] })));
+    ({ srv, base } = await startServer(json({ Tokens: [] })));
     const r = await run(['tokens', 'list', '--output', 'ndjson'],
       { ...COMMON_AUTH, CLOUDCDN_URL: base });
     assert.equal(r.status, 0);
