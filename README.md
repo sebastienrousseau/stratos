@@ -182,7 +182,7 @@ Stratos covers ~35 commands across the full CloudCDN platform, grouped by concer
 
 | Theme | Capabilities |
 |---|---|
-| **Edge cache** | URL / Cache-Tag / wildcard purge, dry-run preview, stdin batching, offline length-prefixed HMAC-SHA256 signed URLs |
+| **Edge cache** | URL / Cache-Tag / wildcard purge, dry-run preview, stdin batching, offline HMAC-SHA256 signed URLs that `/api/signed` verifies |
 | **Catalog & analytics** | Paginated asset catalogue with `--all` auto-walk, per-asset metadata, insights (summary, top, asset, errors, geo), audit logs, raw analytics filter |
 | **Multi-tenancy** | Zone create / list / show / delete, custom-domain attachment |
 | **Config-as-code** | `_headers` / `_redirects` get / set / **LCS-based diff** (exits non-zero on drift, git-style) |
@@ -258,7 +258,7 @@ stratos logout             # clear all stratos secrets from the keychain
 | `purge --everything` | Wipe edge cache (hard-rate-limited) |
 | `purge --dry-run` | Preview the payload without sending |
 | `purge -` | Read URLs from stdin (one per line) |
-| `signed <path> --expires <ts> [--secret <key>]` | Offline length-prefixed HMAC-SHA256 URL |
+| `signed <path> --expires <ts> [--secret <key>]` | Offline HMAC-SHA256 signed URL, checked by `/api/signed` |
 
 ### Catalog & insights
 

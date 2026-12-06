@@ -36,6 +36,15 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Fixed
 
+- **Signed URLs now pass `/api/signed`.** `stratos signed` and
+  `cloudcdn_signed` signed the length-prefixed form
+  `<len>:<path>|<len>:<expires>`, but cloudcdn.pro verifies the HMAC of
+  `<path>:<expires>` (`functions/api/signed.js`, and the OpenAPI
+  description of `sig`), so every stratos-signed link was refused with
+  403 "Invalid signature". Stratos now signs `<path>:<expires>`, and a
+  test checks its URLs with the API's verification steps. *Breaking
+  for anyone who built a verifier for the length-prefixed form;* the
+  CloudCDN API never accepted it.
 - **Homebrew smoke test in the release workflow.** Homebrew now refuses
   to load a formula from a third-party tap until the tap is trusted, so
   the 0.0.24 `smoke-verify (homebrew)` job failed before it could read

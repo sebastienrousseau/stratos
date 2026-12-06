@@ -2189,8 +2189,9 @@ export async function cmdPurge(positional, flags) {
 
 /**
  * `stratos signed <path> --expires <unix-sec>` — mint an HMAC-SHA256
- * signed CDN URL **offline** (no network). The signature is over a
- * length-prefixed canonical form so paths containing `|` cannot collide.
+ * signed CDN URL **offline** (no network). The signature is the
+ * lowercase hex HMAC of `<path>:<expires>`, the message cloudcdn.pro's
+ * `/api/signed` recomputes (functions/api/signed.js).
  *
  * @param {string[]} positional - `positional[0]` is the asset path.
  * @param {Object}   flags      - `--expires`, optional `--secret`.
@@ -2210,9 +2211,9 @@ export async function cmdSigned(positional, flags) {
     'raw', enc.encode(secret),
     { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']
   );
-  // Canonical form: length-prefixed components so paths containing '|' or '\n'
-  // can never collide with the separator.
-  const canonical = `${path.length}:${path}|${String(expires).length}:${expires}`;
+  // The API verifies HMAC(`${path}:${expires}`) over the decoded query
+  // values, so sign exactly the strings the URL below carries.
+  const canonical = `${path}:${expires}`;
   const sigBytes = new Uint8Array(await crypto.subtle.sign('HMAC', key, enc.encode(canonical)));
   let hex = '';
   for (const b of sigBytes) hex += b.toString(16).padStart(2, '0');
@@ -3676,16 +3677,18 @@ const MCP_TOOLS = [
       'computes an HMAC-SHA256 signature locally, makes no network call and stores nothing, so it works when the API ' +
       'is down; find the path with cloudcdn_assets or cloudcdn_search, and check the API with cloudcdn_health. ' +
       'Returns one line of text, not JSON: <CLOUDCDN_URL>/api/signed?path=...&expires=...&sig=..., where path is the ' +
-      'URL-encoded file path, expires the expiry as given, and sig the 64-character hex signature. The signature ' +
-      'covers the length-prefixed form "<length>:<path>|<length>:<expires>", so the server that checks it needs the ' +
-      'same form and secret. expires is an absolute Unix time in seconds (e.g. now + 3600 for one hour), not a ' +
-      'duration, and is not compared with the clock: a past value gives a link that has already expired. The secret ' +
-      'comes from secret, else SIGNED_URL_SECRET from the environment, the stratos profile or the OS keychain. Fails: ' +
-      'no path or expires, exit code 64; no secret, exit code 78.',
+      'URL-encoded file path, expires the expiry as given, and sig the 64-character lowercase hex HMAC of ' +
+      '"<path>:<expires>", the message GET /api/signed checks with the same secret. expires is an absolute Unix time ' +
+      'in seconds (e.g. now + 3600 for one hour), not a duration, and is not compared with the clock here: a past ' +
+      'value gives a link the API answers with 403 "URL expired". The API also answers 403 to a path that does not ' +
+      'start with "/" or that contains "..", "//" or a NUL byte. The secret comes from secret, else ' +
+      'SIGNED_URL_SECRET from the environment, the stratos profile or the OS keychain. Fails: no path or expires, ' +
+      'exit code 64; no secret, exit code 78.',
     annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
     schema: { type: 'object', properties: {
       path: { type: 'string', description: 'File path to sign, with a leading slash: the path field from ' +
-        'cloudcdn_assets or cloudcdn_search, e.g. "/acme/v1/report.pdf". Signed exactly as given.' },
+        'cloudcdn_assets or cloudcdn_search with "/" put in front, e.g. "/acme/v1/report.pdf". Signed exactly as ' +
+        'given.' },
       expires: { type: 'number', description: 'Expiry as Unix time in seconds: the current time plus the lifetime you ' +
         'want, e.g. 1767225600.' },
       secret: { type: 'string', description: 'Signing secret shared with the API. Leave it unset so SIGNED_URL_SECRET ' +
