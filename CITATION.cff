@@ -1,0 +1,15 @@
+cff-version: 1.2.0
+message: "If you use @sebastienrousseau/stratos in your work, please cite it as below."
+title: "@sebastienrousseau/stratos"
+type: software
+authors:
+  - family-names: Rousseau
+    given-names: Sebastien
+    email: sebastian.rousseau@gmail.com
+repository-code: "https://github.com/sebastienrousseau/stratos"
+url: "https://github.com/sebastienrousseau/stratos"
+license: "Apache-2.0 OR MIT"
+version: 0.0.25
+date-released: "2026-11-26"
+abstract: >-
+  Official command-line client for CloudCDN: full control plane in a single zero-dep Node script.
