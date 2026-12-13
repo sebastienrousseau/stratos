@@ -39,7 +39,7 @@ inputs:
   version:
     description: 'Stratos version to install. Defaults to the version pinned in the action.yml.'
     required: false
-    default: '0.0.25'
+    default: '0.0.26'
   output:
     description: 'Output format hint forwarded as --output. One of json|yaml|csv|table.'
     required: false

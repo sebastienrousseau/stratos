@@ -75,6 +75,8 @@ core release green.
 `microsoft/winget-pkgs` and open a PR. See the action's README for the
 fine-grained alternative.
 
+### CDN sync
+
 **`CDN_UPLOAD_URL` + `CDN_UPLOAD_TOKEN`** — depends on what's behind
 `cloudcdn.pro`. The default `cdn-sync` step issues:
 

@@ -10,7 +10,25 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 > the project has built genuine community traction. Even substantial
 > feature work is a patch-level bump at this stage.
 
-## [0.0.25] — Unreleased
+## [0.0.26] - 2026-12-13
+
+## Highlights ⭐️
+
+* **Workflow supply-chain hardening**: Pins all GitHub Actions across `ci.yml`, `release.yml`, and `scorecard.yml` to immutable 40-character commit SHAs, scopes top-level `release.yml` permissions to `contents: read`, pins the `Dockerfile` `node:26-alpine` base image by multi-arch digest, and verifies `actionlint` v1.7.12 by SHA-256 checksum.
+* **Transitive advisory floor bump**: Raises the `minimatch` override floor to `>=11.0.12 <12.0.0` in `package.json` and `package-lock.json` to clear `GHSA-3924-r96c-gp9w`.
+* **Registry-ready README and documentation fixes**: Serves all four `README.md` terminal demo casts from `cloudcdn.pro` (`clients/stratos/v1/images/*-0.0.26.gif`) so they render on `npmjs.com`, updates the CLI version example and `SECURITY.md` support matrix to `0.0.26`, and adds the missing `#cdn-sync` heading anchor in `docs/release-pipeline.md`.
+
+### Security
+
+- Raise `minimatch` override floor to `>=11.0.12 <12.0.0` (`GHSA-3924-r96c-gp9w`).
+- Scope `release.yml` default `GITHUB_TOKEN` permissions to `contents: read` with minimal per-job permissions, pin GitHub Actions and `Dockerfile` `node:26-alpine` by digest, and verify `actionlint` v1.7.12 by SHA-256.
+
+### Fixed
+
+- Serve `README.md` terminal demo GIFs from `https://cloudcdn.pro/stratos/v1/images/*-0.0.26.gif` instead of relative `docs/casts/*.gif` paths excluded from the npm tarball.
+- Update `README.md` version output sample, `SECURITY.md` supported version table, and `docs/release-pipeline.md` `#cdn-sync` anchor.
+
+## [0.0.25] - 2026-12-12
 
 ### Changed
 
