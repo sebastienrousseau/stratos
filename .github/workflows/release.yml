@@ -21,10 +21,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
-  id-token: write   # OIDC + npm provenance + build provenance attestation
-  attestations: write
-  packages: write   # ghcr.io push for the Docker image
+  contents: read
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: 'true'
@@ -38,12 +35,16 @@ jobs:
   publish:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
     environment:
       name: npm
       url: https://www.npmjs.com/package/@sebastienrousseau/stratos
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
           registry-url: 'https://registry.npmjs.org'
@@ -51,12 +52,12 @@ jobs:
       - name: Verify npm has OIDC trusted-publisher support
         run: |
           set -e
-          npm --version
-          npm install -g npm@latest
-          npm --version
+          ver="$(npm --version)"
+          echo "$ver"
+          node -e 'const [maj,min]=process.argv[1].split(".").map(Number); if(maj<11||(maj===11&&min<5)) { console.error("npm >= 11.5.1 required"); process.exit(1); }' "$ver"
 
       - name: Install devDependencies
-        run: npm ci || npm install
+        run: npm ci
 
       - name: Run tests
         env:
@@ -119,7 +120,7 @@ jobs:
           cat SHA256SUMS
 
       - name: Attest build provenance
-        uses: actions/attest-build-provenance@v4
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: |
             stratos.mjs
@@ -142,7 +143,7 @@ jobs:
           fi
 
       - name: Install cosign
-        uses: sigstore/cosign-installer@v3
+        uses: sigstore/cosign-installer@398d4b0eeef1380460a10c8013a76f728fb906ac # v3.9.1
         with:
           cosign-release: 'v2.4.1'
 
@@ -167,7 +168,7 @@ jobs:
           ls -la stratos.mjs.sig install/*.sig dist/*.sig
 
       - name: Attach release artefacts + populate body
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         with:
           name: 'stratos ${{ steps.notes.outputs.version }}'
           body_path: dist/release-notes.md
@@ -202,6 +203,10 @@ jobs:
     needs: publish
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
     strategy:
       fail-fast: false
       matrix:
@@ -218,12 +223,12 @@ jobs:
           - { runner: macos-latest,   target: darwin-arm64, out: stratos-darwin-arm64, smoke: true  }
           - { runner: windows-latest, target: win-x64,      out: stratos-win-x64.exe,  smoke: true  }
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: '24' }
 
       - name: Install Bun
-        uses: oven-sh/setup-bun@v2
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: latest
 
@@ -250,12 +255,12 @@ jobs:
           }
 
       - name: Attest binary build provenance
-        uses: actions/attest-build-provenance@v4
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: ${{ matrix.out }}
 
       - name: Install cosign
-        uses: sigstore/cosign-installer@v3
+        uses: sigstore/cosign-installer@398d4b0eeef1380460a10c8013a76f728fb906ac # v3.9.1
         with:
           cosign-release: 'v2.4.1'
 
@@ -270,7 +275,7 @@ jobs:
             "${{ matrix.out }}"
 
       - name: Attach binary + signature to release
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         with:
           files: |
             ${{ matrix.out }}
@@ -285,21 +290,26 @@ jobs:
     needs: publish
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up QEMU
-        uses: docker/setup-qemu-action@v4
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       - name: Strip v-prefix off the tag for Docker
         id: ver
         run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
 
       - name: Log in to GitHub Container Registry
-        uses: docker/login-action@v4
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -307,7 +317,7 @@ jobs:
 
       - name: Build and push multi-arch image
         id: build
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           platforms: linux/amd64,linux/arm64
@@ -323,7 +333,7 @@ jobs:
             org.opencontainers.image.licenses=MIT
 
       - name: Attest Docker image provenance
-        uses: actions/attest-build-provenance@v4
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-name: ghcr.io/sebastienrousseau/stratos
           subject-digest: ${{ steps.build.outputs.digest }}
@@ -341,9 +351,12 @@ jobs:
     needs: [publish, binaries]
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: write
+      id-token: write
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: '24' }
 
       - name: Strip v-prefix off the tag
@@ -393,7 +406,7 @@ jobs:
           fi
 
       - name: Install cosign
-        uses: sigstore/cosign-installer@v3
+        uses: sigstore/cosign-installer@398d4b0eeef1380460a10c8013a76f728fb906ac # v3.9.1
         with:
           cosign-release: 'v2.4.1'
 
@@ -407,7 +420,7 @@ jobs:
             dist/stratos.rb
 
       - name: Re-upload patched manifests (overwrites)
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         with:
           files: |
             dist/winget-manifests.tar.gz
@@ -424,6 +437,8 @@ jobs:
     needs: [publish, binaries, docker, manifests]
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
     outputs:
       digests: ${{ steps.hash.outputs.digests }}
     steps:
@@ -478,6 +493,8 @@ jobs:
     needs: manifests
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
     if: ${{ !github.event.repository.fork }}
     steps:
       - name: Strip v-prefix off the tag
@@ -576,6 +593,8 @@ jobs:
     needs: manifests
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
     if: ${{ !github.event.repository.fork }}
     steps:
       - name: Strip v-prefix off the tag
@@ -672,6 +691,8 @@ jobs:
     needs: manifests
     runs-on: windows-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
     if: ${{ !github.event.repository.fork }}
     steps:
       - name: Skip if WINGET_PAT is unset
@@ -693,7 +714,7 @@ jobs:
           fi
 
       - name: Check the package already exists in winget-pkgs
-        # vedantmgoyal9/winget-releaser@v2 only *bumps* an existing package;
+        # vedantmgoyal9/winget-releaser@b7370d4d152efdce803a26cc6ca9eee58cb2ad54 # v2 only *bumps* an existing package;
         # it errors out on the first version with "Package <id> does not
         # exist". The first version is a one-time manual PR (see
         # docs/release-pipeline.md). Until that PR is merged, we shouldn't
@@ -717,7 +738,7 @@ jobs:
 
       - name: Open PR against microsoft/winget-pkgs
         if: steps.gate.outputs.skip != 'true' && steps.pkg-check.outputs.found == 'true'
-        uses: vedantmgoyal9/winget-releaser@v2
+        uses: vedantmgoyal9/winget-releaser@b7370d4d152efdce803a26cc6ca9eee58cb2ad54 # v2
         with:
           identifier: CloudCDN.Stratos
           installers-regex: 'stratos-win-x64\.exe$'
@@ -734,9 +755,11 @@ jobs:
     needs: publish
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
     if: ${{ !github.event.repository.fork }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Skip if CDN credentials are unset
         id: gate
@@ -783,6 +806,8 @@ jobs:
     needs: [tap-bump, slsa]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
+    permissions:
+      contents: read
     strategy:
       fail-fast: false
       matrix:

@@ -9,7 +9,7 @@
 # Run:     docker run --rm stratos version
 # Tagging: handled by .github/workflows/release.yml on each v* tag.
 
-FROM node:26-alpine
+FROM node:26-alpine@sha256:86e5f875d14818ce8131f24a3e8936c20694140045b8f03b645e60534852424e
 
 # Lay down stratos.mjs verbatim — no `npm install` needed because there
 # are no runtime dependencies. The image is exclusively the runtime
