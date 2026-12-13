@@ -93,13 +93,13 @@ Both shell installers verify a pinned SHA-256 of the script *before* writing it 
 ## Quick Start
 
 <p align="center">
-  <img src="docs/casts/health.gif" alt="stratos health" width="640" />
+  <img src="https://cloudcdn.pro/stratos/v1/images/health-0.0.26.gif" alt="stratos health" width="640" />
 </p>
 
 ```bash
 # Verify the install
 stratos version
-# → stratos v0.0.17
+# → stratos v0.0.26
 
 # Hit the public health endpoint
 stratos health
@@ -125,9 +125,9 @@ stratos schema --output ndjson | jq -r 'select(.mcp_tool) | "\(.name) → \(.mcp
 
 | Command | Cast |
 |---|---|
-| **`stratos purge --tag … --dry-run`** | <img src="docs/casts/purge.gif" alt="stratos purge dry-run" width="520" /> |
-| **`stratos signed …`** (offline HMAC mint) | <img src="docs/casts/signed.gif" alt="stratos signed" width="520" /> |
-| **`stratos doctor`** | <img src="docs/casts/doctor.gif" alt="stratos doctor" width="520" /> |
+| **`stratos purge --tag … --dry-run`** | <img src="https://cloudcdn.pro/stratos/v1/images/purge-0.0.26.gif" alt="stratos purge dry-run" width="520" /> |
+| **`stratos signed …`** (offline HMAC mint) | <img src="https://cloudcdn.pro/stratos/v1/images/signed-0.0.26.gif" alt="stratos signed" width="520" /> |
+| **`stratos doctor`** | <img src="https://cloudcdn.pro/stratos/v1/images/doctor-0.0.26.gif" alt="stratos doctor" width="520" /> |
 
 > Re-record any cast with `node scripts/make-casts.mjs --render` — needs [`agg`](https://github.com/asciinema/agg) (`brew install agg`).
 

@@ -8,11 +8,9 @@ releases are not. There is no `v0.1.x` yet and won't be until the project
 has accumulated genuine community traction.
 
 | Version | Supported |
-|---------|-----------|
-| 0.0.4   | ✅        |
-| 0.0.3   | ⚠️ (superseded; missing `explain` / `init` / MCP Resources & Prompts / single-binary builds) |
-| 0.0.2   | ❌ (please upgrade) |
-| 0.0.1   | ❌ (please upgrade — multi-tag purge bug, no fetch timeout) |
+| :--- | :--- |
+| `0.0.26` | Yes (latest) |
+| `< 0.0.26` | No (upgrade to `0.0.26`) |
 
 ## Reporting a vulnerability
 
