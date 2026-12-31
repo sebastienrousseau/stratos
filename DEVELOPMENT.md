@@ -31,6 +31,7 @@ make            # test + coverage + lint + docs check
 | Full test suite | `make test` |
 | Coverage gate (100%) | `make coverage` |
 | Docs and version checks | `make lint` |
+| Generate and check the manual page | `make man` |
 | Generate CycloneDX SBOM | `make sbom` |
 | Clean build artifacts | `make clean` |
 

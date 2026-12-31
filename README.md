@@ -99,7 +99,7 @@ Both shell installers verify a pinned SHA-256 of the script *before* writing it 
 ```bash
 # Verify the install
 stratos version
-# → stratos v0.0.26
+# → stratos v0.0.27
 
 # Hit the public health endpoint
 stratos health
@@ -741,6 +741,7 @@ All participation is subject to the [Contributor Covenant Code of Conduct](CODE_
 | Resource | Where |
 |---|---|
 | CLI reference | [`stratos help`](#commands) and per-command `stratos <cmd> --help` |
+| Manual page | `man stratos`, installed by npm, Homebrew and the shell installer |
 | Machine-readable schema | `stratos schema` (JSON / NDJSON / YAML; drives agent introspection + MCP) |
 | Programmatic API | [Programmatic API](#programmatic-api) section above; full JSDoc on every export |
 | Cookbook | [`examples/`](examples/) |

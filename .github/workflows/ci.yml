@@ -73,7 +73,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: ShellCheck
-        run: shellcheck install/install.sh scripts/preflight-release.sh
+        run: shellcheck install/install.sh scripts/preflight-release.sh scripts/man-check.sh
       - name: PSScriptAnalyzer
         shell: pwsh
         run: |
@@ -150,3 +150,15 @@ jobs:
       - run: |
           export SIGNED_URL_SECRET=ci-secret
           node stratos.mjs signed /test.pdf --expires 1700000000
+
+  man:
+    # `npm pack` generates the page; the job fails when npm does not install
+    # it, or when man has a warning about it.
+    name: manual page
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: '22' }
+      - run: make man

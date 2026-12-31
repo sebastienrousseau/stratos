@@ -373,7 +373,8 @@ jobs:
             --dir bin-staging \
             --pattern 'stratos-*-x64' \
             --pattern 'stratos-*-arm64' \
-            --pattern 'stratos-win-x64.exe'
+            --pattern 'stratos-win-x64.exe' \
+            --pattern 'stratos.1'
           ls -la bin-staging
 
       - name: Regenerate winget manifests with real SHAs

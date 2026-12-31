@@ -1,193 +1,156 @@
 #!/usr/bin/env node
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: Apache-2.0 OR MIT
 //
-// Generate a roff-formatted man page for `stratos(1)` directly from the
-// CLI's own help text. Emits to stdout so the release workflow can pipe
-// it to `dist/stratos.1` and gzip it.
+// Generate the manual page `stratos(1)` from the CLI itself: the commands
+// from `stratos schema` with the text of `stratos help <command>`, the
+// global options from `stratos help`, and the exit statuses from
+// `stratos explain`. Only what the CLI cannot print (the description, the
+// variables' meaning, the examples) is written here, and
+// test/v027-man-page.test.mjs compares that with the CLI too.
+//
+// Usage:
+//   node scripts/make-man.mjs          # to standard output
+//   node scripts/make-man.mjs <file>   # to a file, folder included
+//
+// npm runs the second form in `prepack`, so the package installs the page.
 //
 // Why not pandoc / marked-man? Both work but each adds a dependency
-// outside the Node standard library. This script is ~150 lines of
-// straight-line code with no runtime dependencies — the same ethos as
-// `scripts/check-docs.mjs`.
+// outside the Node standard library.
 
 import { spawnSync } from 'node:child_process';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 
-const HERE = dirname(fileURLToPath(import.meta.url));
-const CLI  = resolve(HERE, '..', 'stratos.mjs');
+const CLI = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'stratos.mjs');
+const REPOSITORY = 'https://github.com/sebastienrousseau/stratos';
 
-/** Run `stratos help` and capture its stdout. */
-function gatherHelp() {
-  const r = spawnSync(process.execPath, [CLI, 'help'],
-    { encoding: 'utf8', env: { ...process.env, NO_COLOR: '1', STRATOS_CI: '0' } });
+const DESCRIPTION = [
+  'Stratos drives the CloudCDN control plane from the command line: cache purge, '
+  + 'signed URLs, the asset catalogue, traffic figures, zones, rules, tokens, webhooks, '
+  + 'storage, logs, image tools, search, and a Model Context Protocol server.',
+  'A setting is taken from the first place that has it: an option, an environment '
+  + 'variable, the profile in the configuration file, the keychain of the system.',
+  'Without a command, stratos prints its help.',
+];
+
+const ENVIRONMENT = [
+  ['CLOUDCDN_URL', 'The API base URL. The default is https://cloudcdn.pro.'],
+  ['CLOUDCDN_ACCOUNT_KEY', 'The key for the control plane: purge, zones, tokens, webhooks and more.'],
+  ['CLOUDCDN_ACCESS_KEY', 'The key for reading: assets, insights, search.'],
+  ['SIGNED_URL_SECRET', 'The HMAC secret for the signed command.'],
+  ['CLOUDCDN_TIMEOUT', 'The timeout of a request in milliseconds, as --timeout.'],
+  ['CLOUDCDN_RETRIES', 'The number of retries, as --retries.'],
+  ['STRATOS_PROFILE', 'The profile to use, as --profile.'],
+  ['STRATOS_NO_KEYCHAIN', 'Set to 1, the keychain of the system is not asked.'],
+  ['STRATOS_CI', 'In a CI job stratos prints JSON and no information messages. Set to 0, it does '
+    + 'not; set to 1, it always does. Without it, stratos recognises a CI job by GITHUB_ACTIONS, '
+    + 'GITLAB_CI, CIRCLECI, JENKINS_URL, TF_BUILD or CI.'],
+  ['NO_COLOR', 'Set to any value, the output has no colours.'],
+  ['STRATOS_FORCE_TTY', 'Set to 1, the output is formatted as for a terminal.'],
+  ['EDITOR, VISUAL', 'The editor that config edit opens; EDITOR goes first.'],
+  ['OTEL_EXPORTER_OTLP_TRACES_ENDPOINT, OTEL_EXPORTER_OTLP_ENDPOINT', 'As --otlp-endpoint; the first goes first.'],
+  ['OTEL_EXPORTER_OTLP_HEADERS', 'As --otlp-headers.'],
+  ['ELECTRICITY_MAPS_TOKEN', 'The token for electricitymap.org, which the carbon command may ask.'],
+  ['XDG_CONFIG_HOME', 'The folder for configuration files. The default is ~/.config.'],
+];
+
+const EXAMPLES = [
+  ['See what a purge would do, without doing it:', 'stratos purge --tag news --dry-run'],
+  ['Explain an exit status:', 'stratos explain 77'],
+  ['Sign a URL offline, with the secret in SIGNED_URL_SECRET:', 'stratos signed /report.pdf --expires 1900000000'],
+  ['List every command for another program to read:', 'stratos schema --output ndjson'],
+];
+
+/** Run the CLI without colours or CI defaults and return what it prints. */
+function stratos(...args) {
+  const env = { ...process.env, NO_COLOR: '1', STRATOS_CI: '0', STRATOS_FORCE_TTY: '0' };
+  const r = spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8', env });
   if (r.status !== 0) {
-    process.stderr.write(`stratos help exited ${r.status}\n${r.stderr}\n`);
-    process.exit(1);
+    throw new Error(`stratos ${args.join(' ')} exited ${r.status}\n${r.stderr}`);
   }
   return r.stdout;
 }
 
-function getVersion() {
-  const r = spawnSync(process.execPath, [CLI, 'version'],
-    { encoding: 'utf8', env: { ...process.env, NO_COLOR: '1', STRATOS_CI: '0' } });
-  return r.stdout.trim().replace(/^stratos v/, '');
+// Characters that roff would change or print as a typographic one.
+const ROFF = { '\\': '\\e', '-': '\\-', "'": '\\(aq', '`': '\\(ga', '^': '\\(ha', '~': '\\(ti' };
+
+/** Escape text for roff, a dot that starts a line included. */
+function escape(text) {
+  return text.replace(/[\\\-'`^~]/g, (character) => ROFF[character]).replace(/^\./gm, '\\&.');
 }
 
-/**
- * Escape a line for roff: hyphens, backslashes, dots at column 0.
- */
-function rEscape(s) {
-  return s
-    .replace(/\\/g, '\\\\')
-    .replace(/-/g, '\\-')
-    .replace(/^\./gm, '\\&.');
+/** A paragraph with a tag in bold. */
+function tagged([tag, text]) {
+  return ['.TP', `.B ${escape(tag)}`, escape(text)];
 }
 
-const today = new Date().toISOString().slice(0, 10);
-const version = getVersion();
-const help = gatherHelp();
+/** Text that keeps its lines, indented. */
+function verbatim(text) {
+  return ['.PP', '.RS 4', '.EX', escape(text.trimEnd()), '.EE', '.RE'];
+}
 
-// Strip ANSI just in case NO_COLOR didn't suppress everything.
-const plain = help.replace(/\x1b\[[0-9;]*m/g, '');
-
-const lines = plain.split('\n');
-const out = [];
-
-out.push(`.TH STRATOS 1 "${today}" "stratos ${version}" "Stratos User Manual"`);
-out.push('.SH NAME');
-out.push('stratos \\- official command\\-line client for CloudCDN');
-out.push('.SH SYNOPSIS');
-out.push('.B stratos');
-out.push('.RI [ command ]');
-out.push('.RI [ subcommand ]');
-out.push('.RI [ options ]');
-out.push('.SH DESCRIPTION');
-out.push('Stratos is a single\\-file, zero\\-dependency Node \\(>= 20 ES module that drives');
-out.push('the full CloudCDN control plane: cache purge, signed URLs, asset catalogue,');
-out.push('insights, zones, tokens, webhooks, rules, storage, SSE\\-streamed logs, AI vision,');
-out.push('image transforms, pipeline, search, and an MCP stdio server.');
-out.push('');
-
-// Walk the help text, treating bold-looking section headers
-// ("Core", "Edge ops", "Catalog & insights" ...) as section breaks.
-let currentSection = null;
-for (let i = 0; i < lines.length; i++) {
-  const line = lines[i];
-  const trimmed = line.trim();
-
-  if (!trimmed) {
-    // Blank line: emit a paragraph break unless we're already at one.
-    if (out[out.length - 1] !== '.PP') out.push('.PP');
-    continue;
-  }
-
-  // Heading detection: short lines at column 0 ("Core", "Edge ops", "Global options").
-  const isHeading = line === trimmed
-    && trimmed.length > 0 && trimmed.length < 40
-    && !trimmed.includes(':')
-    && /^[A-Z]/.test(trimmed)
-    && trimmed !== 'Usage'
-    && i > 0;
-
-  if (isHeading) {
-    currentSection = trimmed.toUpperCase();
-    out.push(`.SH ${currentSection}`);
-    continue;
-  }
-
-  if (trimmed.startsWith('Usage:')) {
-    out.push('.SH USAGE');
-    out.push(rEscape(trimmed.replace(/^Usage:\s*/, '')));
-    continue;
-  }
-
-  // Indented "command   description" lines become tagged paragraphs.
-  if (line.startsWith('  ') && /^\s\s\s*\S/.test(line)) {
-    const m = line.match(/^\s+(\S[^\s]*(?:\s+\S+)*?)\s{2,}(.+)$/);
-    if (m) {
-      const [, name, desc] = m;
-      out.push('.TP');
-      out.push(`.B ${rEscape(name)}`);
-      out.push(rEscape(desc));
-      continue;
+/** The `name   description` entries of one section of the root help. */
+function helpEntries(help, title) {
+  const section = help.split(/\n(?=\S)/).find((part) => part.startsWith(`${title}\n`));
+  if (!section) throw new Error(`stratos help has no section "${title}"`);
+  const entries = [];
+  for (const line of section.trimEnd().split('\n').slice(1)) {
+    if (/^ {2}\S/.test(line)) {
+      const [name, ...description] = line.trim().split(/\s{2,}/);
+      entries.push([name, description.join(' ')]);
+    } else {
+      entries.at(-1)[1] += ` ${line.trim()}`;
     }
-    // Sub-indented line (e.g. flag explanations under a command).
-    out.push(rEscape(line.replace(/^\s+/, '')));
-    continue;
   }
-
-  out.push(rEscape(line));
+  return entries;
 }
 
-out.push('.SH ENVIRONMENT');
-out.push('.TP');
-out.push('.B CLOUDCDN_URL');
-out.push('API base URL. Default: https://cloudcdn.pro.');
-out.push('.TP');
-out.push('.B CLOUDCDN_ACCOUNT_KEY');
-out.push('Control\\-plane authentication. Required for purge, zones, tokens, webhooks.');
-out.push('.TP');
-out.push('.B CLOUDCDN_ACCESS_KEY');
-out.push('Read\\-only authentication. Used for assets, insights, search.');
-out.push('.TP');
-out.push('.B SIGNED_URL_SECRET');
-out.push('HMAC secret for the offline \\fBsigned\\fR command.');
-out.push('.TP');
-out.push('.B STRATOS_PROFILE');
-out.push('Default profile name (overridden by \\fB\\-\\-profile\\fR).');
-out.push('.TP');
-out.push('.B STRATOS_CI');
-out.push('Set to \\fB0\\fR to opt out of CI auto\\-mode; \\fB1\\fR to force generic CI mode.');
-out.push('.TP');
-out.push('.B STRATOS_NO_KEYCHAIN');
-out.push('Set to \\fB1\\fR to skip OS\\-keychain lookups during configuration resolution.');
-out.push('.TP');
-out.push('.B NO_COLOR');
-out.push('Set to disable ANSI styling.');
+/** One command: its summary, and its help text as the CLI prints it. */
+function command({ name, summary }) {
+  const help = stratos('help', name);
+  const lead = help.includes(summary) ? [] : [escape(summary)];
+  return [`.SS ${name}`, ...lead, ...verbatim(help)];
+}
 
-out.push('.SH EXIT STATUS');
-out.push('Stratos follows the sysexits(3) convention.');
-out.push('.TP');
-out.push('.B 0');
-out.push('Success.');
-out.push('.TP');
-out.push('.B 64');
-out.push('Usage error (bad CLI arguments).');
-out.push('.TP');
-out.push('.B 69');
-out.push('Service unavailable (4xx other than auth).');
-out.push('.TP');
-out.push('.B 75');
-out.push('Tempfail (5xx, 429, or network error after retries exhausted).');
-out.push('.TP');
-out.push('.B 77');
-out.push('Permission denied (401 or 403).');
-out.push('.TP');
-out.push('.B 78');
-out.push('Configuration error (missing key, unreadable config file).');
-out.push('.TP');
-out.push('.B 130');
-out.push('Interrupted (SIGINT).');
-out.push('.PP');
-out.push('Use \\fBstratos explain <code>\\fR for cause + remediation.');
+/** The exit statuses that the commands declare, in the words of `stratos explain`. */
+function exitStatuses(commands) {
+  const codes = new Set(commands.flatMap(({ exits }) => exits));
+  codes.delete(0);
+  const sorted = [...codes, 130].sort((a, b) => a - b);
+  return sorted.map((code) => {
+    const { name, cause } = JSON.parse(stratos('explain', String(code), '--json'));
+    return [String(code), `${name}: ${cause.replaceAll('`', '')}`];
+  });
+}
 
-out.push('.SH FILES');
-out.push('.TP');
-out.push('.I ~/.config/stratos/config.json');
-out.push('Per\\-user profile store (mode 0600). Honours \\fBXDG_CONFIG_HOME\\fR.');
+/** The whole page. */
+function page() {
+  const { version, commands } = JSON.parse(stratos('schema', '--output', 'json'));
+  const date = new Date().toISOString().slice(0, 10);
+  const options = helpEntries(stratos('help'), 'Global options');
+  return [
+    `.TH STRATOS 1 ${date} "stratos ${version}" "User Commands"`,
+    '.SH NAME', 'stratos \\- command\\-line client for CloudCDN',
+    '.SH SYNOPSIS', '.B stratos', '.I command', '.RI [ subcommand ]', '.RI [ options ]',
+    '.SH DESCRIPTION', DESCRIPTION.map(escape).join('\n.PP\n'),
+    '.SH OPTIONS', ...options.flatMap(tagged),
+    '.SH COMMANDS', ...commands.flatMap(command),
+    '.SH EXIT STATUS', ...tagged(['0', 'Success.']), ...exitStatuses(commands).flatMap(tagged),
+    '.SH ENVIRONMENT', ...ENVIRONMENT.flatMap(tagged),
+    '.SH FILES', ...tagged(['~/.config/stratos/config.json', 'The profiles, with their keys. Only its owner can read it.']),
+    '.SH EXAMPLES', ...EXAMPLES.flatMap(([text, line], i) => [...(i ? ['.PP'] : []), text, ...verbatim(line)]),
+    '.SH REPORTING BUGS', 'Report bugs at', `.IR ${escape(REPOSITORY)}/issues .`,
+    '.PP', 'Report a security problem as SECURITY.md in the same repository says, not in a public issue.',
+    '.SH SEE ALSO', '.BR jq (1)', '.PP', escape(`The documentation is at ${REPOSITORY}#readme.`),
+    '',
+  ].join('\n');
+}
 
-out.push('.SH SEE ALSO');
-out.push('CloudCDN documentation: https://cloudcdn.pro');
-out.push('.br');
-out.push('Source: https://github.com/sebastienrousseau/stratos');
-out.push('.br');
-out.push('Issues: https://github.com/sebastienrousseau/stratos/issues');
-
-out.push('.SH AUTHOR');
-out.push('Sebastien Rousseau <sebastienrousseau@users.noreply.github.com>');
-
-out.push('.SH LICENSE');
-out.push('MIT');
-
-process.stdout.write(out.join('\n') + '\n');
+const [file] = process.argv.slice(2);
+if (file) {
+  mkdirSync(dirname(resolve(file)), { recursive: true });
+  writeFileSync(file, page());
+} else {
+  process.stdout.write(page());
+}

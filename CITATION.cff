@@ -9,7 +9,7 @@ authors:
 repository-code: "https://github.com/sebastienrousseau/stratos"
 url: "https://github.com/sebastienrousseau/stratos"
 license: "Apache-2.0 OR MIT"
-version: 0.0.26
-date-released: "2026-12-13"
+version: 0.0.27
+date-released: "2026-12-31"
 abstract: >-
   Official command-line client for CloudCDN: full control plane in a single zero-dep Node script.
