@@ -3,7 +3,7 @@
 
 # POSIX-compatible Makefile for @sebastienrousseau/stratos.
 
-.PHONY: all test coverage lint sbom clean
+.PHONY: all test coverage lint man sbom clean
 
 all:
 	$(MAKE) test
@@ -21,9 +21,14 @@ lint:
 	npm run docs:check
 	npm run versions:check
 
+# Generate man/stratos.1, install the packed package into an empty folder
+# and show the page; it needs the npm registry and man-db.
+man:
+	scripts/man-check.sh
+
 sbom:
 	npm sbom --sbom-format cyclonedx --omit dev > sbom.cdx.json
 	@echo 'wrote sbom.cdx.json'
 
 clean:
-	rm -rf node_modules coverage sbom.cdx.json
+	rm -rf node_modules coverage man sbom.cdx.json

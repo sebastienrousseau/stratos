@@ -168,7 +168,7 @@ jobs:
           ls -la stratos.mjs.sig install/*.sig dist/*.sig
 
       - name: Attach release artefacts + populate body
-        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
+        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
         with:
           name: 'stratos ${{ steps.notes.outputs.version }}'
           body_path: dist/release-notes.md
@@ -275,7 +275,7 @@ jobs:
             "${{ matrix.out }}"
 
       - name: Attach binary + signature to release
-        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
+        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
         with:
           files: |
             ${{ matrix.out }}
@@ -373,7 +373,8 @@ jobs:
             --dir bin-staging \
             --pattern 'stratos-*-x64' \
             --pattern 'stratos-*-arm64' \
-            --pattern 'stratos-win-x64.exe'
+            --pattern 'stratos-win-x64.exe' \
+            --pattern 'stratos.1'
           ls -la bin-staging
 
       - name: Regenerate winget manifests with real SHAs
@@ -420,7 +421,7 @@ jobs:
             dist/stratos.rb
 
       - name: Re-upload patched manifests (overwrites)
-        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
+        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
         with:
           files: |
             dist/winget-manifests.tar.gz

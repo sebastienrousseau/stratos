@@ -71,6 +71,7 @@ const darwinArmSha   = await fileSha('stratos-darwin-arm64',  'REPLACE_WITH_DARW
 const darwinIntelSha = await fileSha('stratos-darwin-x64',    'REPLACE_WITH_DARWIN_X64_SHA');
 const linuxArmSha    = await fileSha('stratos-linux-arm64',   'REPLACE_WITH_LINUX_ARM64_SHA');
 const linuxIntelSha  = await fileSha('stratos-linux-x64',     'REPLACE_WITH_LINUX_X64_SHA');
+const manualSha      = await fileSha('stratos.1',             'REPLACE_WITH_MANUAL_SHA');
 
 const baseUrl = `https://github.com/sebastienrousseau/stratos/releases/download/v${version}`;
 
@@ -120,10 +121,16 @@ class Stratos < Formula
     end
   end
 
+  resource "manual" do
+    url "${baseUrl}/stratos.1"
+    sha256 "${manualSha}"
+  end
+
   def install
     os = OS.mac? ? "darwin" : "linux"
     arch = Hardware::CPU.arm? ? "arm64" : "x64"
     bin.install "stratos-#{os}-#{arch}" => "stratos"
+    resource("manual").stage { man1.install "stratos.1" }
   end
 
   test do

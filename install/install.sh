@@ -19,7 +19,7 @@
 set -euo pipefail
 
 # --- Configuration ---
-VERSION="0.0.26"
+VERSION="0.0.27"
 # Default to the GitHub release asset — it's the canonical source signed
 # by the release workflow, immutable per-tag, and serves the right bytes
 # without any out-of-band CDN sync. Power users can override with
@@ -28,7 +28,7 @@ SOURCE="${CLOUDCDN_URL:-https://github.com/sebastienrousseau/stratos/releases/do
 # Expected SHA-256 of stratos.mjs as delivered. Matches the source file
 # in git verbatim — `curl -o` (used below) writes the response body
 # byte-for-byte. Bumped on each release.
-EXPECTED_SHA="5692b0edff566645680e0cee4173a6ee131de64a852c8c4f9e65e52d0c33e63b"
+EXPECTED_SHA="be23fe4df99a1d4af27665e12d416f0632358033a74248909f1da4ba0927c6ae"
 
 # --- Styling ---
 if [ -t 1 ]; then

@@ -33,7 +33,7 @@ import { setTimeout as delay } from 'node:timers/promises';
  *
  * @type {string}
  */
-const VERSION = '0.0.26';
+const VERSION = '0.0.27';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Sysexits — sysexits.h conventions, so CI / make / sh can branch on cause.
@@ -1185,6 +1185,7 @@ ${c.bold('Core')}
   doctor                      Diagnose environment, credentials, reachability.
   bench [-n N]                Measure cold-start + N request latencies.
   explain <code|status>       Look up cause + fix for an exit code / HTTP status.
+  schema                      Emit a machine-readable command catalogue.
   mcp serve                   Run as a Model Context Protocol stdio server.
 
 ${c.bold('Edge ops')}
@@ -1235,6 +1236,7 @@ ${c.bold('Pipeline & discovery')}
   pipeline submit             Submit an SVG for asset scaffolding.
   search <query>              Hybrid asset search.
   ask <message>               CloudCDN AI concierge.
+  passkey register|login      Print where to register or use a passkey.
   logs tail [--level L]       SSE-stream live logs.
   logs query [--days N]       Historical log query.
 
@@ -1249,6 +1251,8 @@ ${c.bold('Cost & sustainability')}
                               69 otherwise).
 
 ${c.bold('Global options')}
+  --help | -h                 Print this help; after a command, its help.
+  --version | -v              Print version and exit (without a command).
   --output <fmt>              json | ndjson | yaml | csv | table  (default: auto).
                               Alias: jsonl == ndjson.
   --json                      Shortcut for --output json.

@@ -10,6 +10,25 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 > the project has built genuine community traction. Even substantial
 > feature work is a patch-level bump at this stage.
 
+## [0.0.27] - 2026-12-31
+
+## Highlights ⭐️
+
+* **`man stratos` works after every install**: The npm package and the Homebrew formula now install the manual page, as the shell installer already did.
+* **A complete page**: It has every command with its help text, every global option, every environment variable that stratos reads, and every exit status, all taken from the CLI itself.
+* **A complete `stratos help`**: It lists `schema` and `passkey`, and the options `--help` and `--version`, which it left out.
+
+### Added
+
+- npm installs `man/stratos.1`, which `prepack` generates. The Homebrew formula installs the page of the release.
+- `make man` installs the packed package into an empty folder and fails if the page is missing or man has a warning about it. CI runs it.
+- `stratos help` lists `schema`, `passkey`, `--help` and `--version`.
+
+### Changed
+
+- `scripts/make-man.mjs` builds the page from `stratos schema`, `stratos help <command>` and `stratos explain`. The old page left out commands and options, had the variables and exit statuses twice and named one of the two licences. The new one has examples and says where to report a bug.
+- Move `softprops/action-gh-release` to 3.1.1, `codeql-action` to 4.39.7 and the digest of the `node:26-alpine` base image.
+
 ## [0.0.26] - 2026-12-13
 
 ## Highlights ⭐️
