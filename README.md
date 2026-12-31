@@ -99,7 +99,7 @@ Both shell installers verify a pinned SHA-256 of the script *before* writing it 
 ```bash
 # Verify the install
 stratos version
-# → stratos v0.0.27
+# → stratos v0.0.28
 
 # Hit the public health endpoint
 stratos health

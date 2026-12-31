@@ -9,8 +9,8 @@ has accumulated genuine community traction.
 
 | Version | Supported |
 | :--- | :--- |
-| `0.0.27` | Yes (latest) |
-| `< 0.0.27` | No (upgrade to `0.0.27`) |
+| `0.0.28` | Yes (latest) |
+| `< 0.0.28` | No (upgrade to `0.0.28`) |
 
 ## Reporting a vulnerability
 
