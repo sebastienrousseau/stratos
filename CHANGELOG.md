@@ -10,6 +10,22 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 > the project has built genuine community traction. Even substantial
 > feature work is a patch-level bump at this stage.
 
+## [0.0.28] - Unreleased
+
+## Highlights ⭐️
+
+* **Fewer advisories in the development tools**: `npm audit` goes from eight advisories to three. The three fixes that remain need versions that are younger than the seven days this repository waits.
+* **Nothing changes for users**: stratos has no runtime dependencies, so none of these packages is installed with it.
+
+### Security
+
+- Move `glob` to 15.0.10 (GHSA-ph72-6qx5-m2gq, GHSA-c2rc-mfgr-7g6v, GHSA-hp5p-9wvv-f553), `minimatch` to 11.0.22 (GHSA-x3pc-7mcg-p4r2) and `semver` to 7.8.6 (GHSA-rfgr-cjwv-66j6). They come in through `c8`.
+- Still open: GHSA-p9q2-3w37-w9wr (`minimatch` 11.0.25), GHSA-69rp-mmxg-f33g (`minimatch` 11.0.23) and GHSA-w4g8-mp59-hhc3 (`glob` 15.0.14).
+
+### Changed
+
+- `CITATION.cff` and `Makefile` name the GitHub noreply address instead of a personal one. `CITATION.cff` has no release date until 0.0.28 is released.
+
 ## [0.0.27] - 2026-12-31
 
 ## Highlights ⭐️
